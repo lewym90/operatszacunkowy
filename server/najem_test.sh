@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test trafności wyceny najmu. Tylko czyta dane, niczego nie zmienia; pliki robocze znikają po zakończeniu.
-# Użycie: bash najem_test.sh [krakow]   (bez argumentu: Lublin)
+# Użycie: bash najem_test.sh [krakow]   (bez argumentu: Lublin). Kraków liczony na próbie 1300 ofert (całe ulice), żeby trwał ok. godziny; PROBA=0 = wszystkie.
 set -euo pipefail
 B=https://lewym90.github.io/operatszacunkowy; DB="${OPERAT_SYNC_DB:-/var/lib/operat-sync/sync.db}"; D="${OPERAT_RCN_OUT:-/var/www/operat-data}"; O="${1:-lublin}"; WYN=/root/najem_test_wynik${1:+_$1}.txt
 command -v node >/dev/null || { echo "Instaluję Node.js (jednorazowo)..."; apt-get install -y nodejs >/dev/null; }
@@ -14,5 +14,6 @@ ust = c.execute("SELECT d FROM rec WHERE c='ust' AND del=0 AND d IS NOT NULL").f
 json.dump(oferty, open(sys.argv[2] + '/oferty.json', 'w')); json.dump(json.loads(ust[0]) if ust else {}, open(sys.argv[2] + '/ust.json', 'w'))
 PY
 cd "$T"; if [ "$O" = krakow ]; then R="$D/krakow/rcn_lokale.json"; M="$D/krakow/osm.json"; else R="$D/rcn_lublin.json"; M="$D/osm_lublin.json"; fi
-OBSZAR="$O" nice -n 10 node najem_test.mjs oferty.json "$R" "$M" ust.json | tee "$WYN"
+P="${PROBA:-}"; [ "$O" = krakow ] && P="${PROBA:-1300}"
+PROBA="$P" OBSZAR="$O" nice -n 10 node najem_test.mjs oferty.json "$R" "$M" ust.json 2> /root/najem_test_postep.txt | tee "$WYN"   # postęp: tail -3 /root/najem_test_postep.txt
 echo; echo "KONIEC. Wynik zapisany też w $WYN"

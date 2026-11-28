@@ -15,7 +15,12 @@ const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.char
 const OBSZAR = process.env.OBSZAR || 'lublin', WOJ = OBSZAR === 'krakow' ? 'malopolskie' : 'lubelskie';
 const lubOK = OBSZAR === 'krakow' ? (o => o.woj === 'malopolskie') : (o => { const m = (o.miasto || '').trim().toLowerCase(); return o.woj !== 'malopolskie' && (!m || m === 'lublin'); }), najemOK = o => (o.typ || 'najem') === 'najem';
 const dobre = o => o.wlaczone !== false && !(o.flagi && o.flagi.length) && o.m2 > 0 && o.cena > 0;
-const all = JSON.parse(fs.readFileSync(fOf, 'utf8')), pool = all.filter(o => najemOK(o) && lubOK(o) && (!o.kat || o.kat === 'mieszkanie') && dobre(o));
+const all = JSON.parse(fs.readFileSync(fOf, 'utf8')), pool0 = all.filter(o => najemOK(o) && lubOK(o) && (!o.kat || o.kat === 'mieszkanie') && dobre(o));
+// PROBA=N: losowe (stałe dla tych samych danych) N ofert, całymi ulicami — duże obszary (Kraków ~3300 ofert) liczą się wtedy godzinę zamiast kilku.
+// Mniejsza pula do uczenia lekko zawyża błąd, ale porównanie pomysłów (lepiej/gorzej) zostaje uczciwe.
+const PROBA = +(process.env.PROBA || 0);
+const pool = PROBA && pool0.length > PROBA ? (() => { const hs = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }; const g = o => o.ulica ? 'u:' + o.ulica.toLowerCase() : 'o:' + o.id; const ul = [...new Set(pool0.map(g))].sort((a, b) => hs(a + 'p') - hs(b + 'p')), wz = new Set(); let n = 0; for (const u of ul) { if (n >= PROBA) break; wz.add(u); n += pool0.filter(o => g(o) === u).length; } return pool0.filter(o => wz.has(g(o))); })() : pool0;
+if (pool !== pool0) console.log(`Próba: ${pool.length} z ${pool0.length} ofert (całe ulice, zawsze te same).`);
 const pomin = { sprzedaz: all.filter(o => !najemOK(o)).length, poza: all.filter(o => najemOK(o) && !lubOK(o)).length, inne: all.filter(o => najemOK(o) && lubOK(o) && o.kat && o.kat !== 'mieszkanie').length };
 if (pool.length < 100) { console.log(`Za mało ofert do rzetelnego testu: ${pool.length}, potrzeba co najmniej 100.`); process.exit(1); }
 const tx = rcnToObjects(JSON.parse(fs.readFileSync(fRcn, 'utf8'))).filter(t => t.kat === 'mieszkanie' && t.lat != null && t.lon != null);
