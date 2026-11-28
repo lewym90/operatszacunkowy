@@ -283,13 +283,18 @@ export function estimateRent(offers, subject, opts = {}) {
   const L = learnPremiums(pool);
   const use = { nowe: L.ok && L.nowe.sig && sNowe != null, wysoki: L.ok && L.wysoki.sig && sWys != null };
   const useA = {}; for (const [k] of ATTRS) useA[k] = L.ok && L.attr[k] && L.attr[k].sig && sAttr[k] != null;
-  const build = (sizeTol, dzOnly) => pool.map(o => {
+  // Obszar z wieloma miejscowościami (Kraków i okolice): oferty z innej miejscowości mają małą wagę, a gdy w dzielnicy jest za mało ofert,
+  // najpierw szukamy w tej samej miejscowości. Bez miejscowości podmiotu (Lublin) — bez zmian. opts.bezMiasta: tylko testy porównawcze.
+  const sMsc = subject.miasto && !opts.bezMiasta ? norm(subject.miasto) : null;
+  const build = (sizeTol, dzOnly, mOnly) => pool.map(o => {
     if (Math.abs(o.m2 - subject.m2) / subject.m2 > sizeTol) return null;
     if (Math.abs(o.pokoje - subject.pokoje) > 1) return null;
     const sameDz = subject.dzielnica && norm(o.dzielnica) === norm(subject.dzielnica);
     if (dzOnly && !sameDz) return null;
-    const sameSt = subject.ulica && o.ulica && streetKey(o.ulica) === streetKey(subject.ulica);
-    const loc = sameSt ? 1 : sameDz ? 0.9 : 0.35;
+    const sameM = !sMsc || !o.miasto || norm(o.miasto) === sMsc;
+    if (mOnly && !sameM) return null;
+    const sameSt = subject.ulica && o.ulica && streetKey(o.ulica) === streetKey(subject.ulica) && sameM;
+    const loc = (sameSt ? 1 : sameDz ? 0.9 : 0.35) * (sameM ? 1 : 0.15);
     let w = loc * sizeScore(o.m2, subject.m2) * roomScore(o.pokoje, subject.pokoje) * floorScore(o.pietro, subject.pietro);
     const t = o.tags || segmentTags(o.tytul); let adj = 0, mism = false;
     for (const k of ['nowe', 'wysoki']) {
@@ -308,7 +313,8 @@ export function estimateRent(offers, subject, opts = {}) {
       opis: [o.ulica || '', o.dzielnica || ''].filter(Boolean).join(', '), tytul: o.tytul, sprzedawca: o.sprzedawca, own: !!o.own, meble: o.meble, w, local: sameDz || sameSt, src: o.own ? 'własna umowa' : 'ogłoszenia (ceny ofertowe)' };
   }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, 30);
   let sc = build(0.3, true);
-  if (sc.length < 8) { sc = build(0.45, false); if (subject.dzielnica) notes.push('Za mało ofert w tej dzielnicy: poszerzono do całego miasta (niższa waga ofert spoza dzielnicy).'); }
+  if (sc.length < 8 && sMsc) { const m = build(0.45, false, true); if (m.length >= 8) { sc = m; if (subject.dzielnica) notes.push(`Za mało ofert w tej dzielnicy: poszerzono do całej miejscowości ${subject.miasto}.`); } }
+  if (sc.length < 8) { sc = build(0.45, false); if (subject.dzielnica) notes.push(sMsc ? `Za mało ofert w miejscowości ${subject.miasto}: poszerzono do całego obszaru (oferty z innych miejscowości mają niską wagę).` : 'Za mało ofert w tej dzielnicy: poszerzono do całego miasta (niższa waga ofert spoza dzielnicy).'); }
   if (excludedFlag) notes.push(`Pominięto ${excludedFlag} ofert oznaczonych jako podejrzane lub wyłączonych ręcznie.`);
   notes.push('To ceny OFERTOWE z ogłoszeń, nie zawartych umów. Faktyczny czynsz może być niższy; brak danych, by to policzyć.');
   const pc = p => `${p >= 0 ? '+' : '−'}${Math.abs(p * 100).toFixed(0)}%`;
