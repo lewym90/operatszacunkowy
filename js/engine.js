@@ -446,12 +446,19 @@ export function estimateSale(tx, subject, opts = {}) {
 // ---------- NAJEM: dom, lokal użytkowy, hala/obiekt, garaż ----------
 // Baza to oferty i własne umowy z polem kat. Bez modelu cech: ważona mediana czynszu za m² z podobnych metrażowo pozycji (waga = podobieństwo powierzchni i dzielnicy).
 // Pozycji jest zwykle niewiele, więc przy braku danych wynik NIE jest podawany (minimum THRESH.min_n pozycji).
+// Czystość ofert najmu innych rodzajów: cena za m² miesięcznie poza rozsądnym zakresem dla rodzaju albo ponad 4× od mediany rodzaju w bazie.
+export const ZAKRES_NAJMU = { lokal: [10, 300], obiekt: [3, 100], dom: [5, 150], garaz: [3, 80] };
+export function podejrzaneKat(pool, kat) {
+  const pm = pool.map(o => o.cena / o.m2).sort((a, b) => a - b), md = pm.length ? pm[pm.length >> 1] : 0, [gd, gg] = ZAKRES_NAJMU[kat] || [0, Infinity];
+  return new Set(pool.filter(o => { const v = o.cena / o.m2; return v < gd || v > gg || (pm.length >= 20 && (v < md / 4 || v > md * 4)); }));
+}
 export function estimateRentKat(offers, subject, opts = {}) {
-  const kat = subject.kat, F = SIZE_F[kat] || 2, notes = [], pool = offers.filter(o => o.kat === kat && o.wlaczone !== false && !(o.flagi && o.flagi.length) && o.m2 > 0 && o.cena > 0);
+  const kat = subject.kat, F = SIZE_F[kat] || 2, notes = []; let pool = offers.filter(o => o.kat === kat && o.wlaczone !== false && !(o.flagi && o.flagi.length) && o.m2 > 0 && o.cena > 0);
   // Miejscowość oferty (od 1.28.5) tylko dla lokali użytkowych poza głównym miastem obszaru: test 29.11 lokale poza Krakowem (110) średni błąd 74,1% → 44,7%,
   // mediana 45,2 → 26,7, zawyżanie +41,7% → 0% (zysk +29,3 pkt, margines +17,8…+42,7). Domy i hale: bez pewnej różnicy albo szkodzi — bez zmian.
   // opts.miasto: tylko testy (włącza dla każdego rodzaju i tematu z miejscowością).
   const mW = subject.miasto && (opts.miasto || (kat === 'lokal' && norm(subject.miasto) !== norm(subject.obszarMiasto || ''))) ? norm(subject.miasto) : null;
+  if (opts.czyste) { const n0 = pool.length, z = podejrzaneKat(pool, kat); pool = pool.filter(o => !z.has(o)); if (pool.length < n0) notes.push(`Pominięto ${n0 - pool.length} ogłoszeń z nierealną ceną za m² (np. cena za m² wpisana jako cena całości).`); }
   if (pool.length < 5) return { ok: false, n: pool.length, reason: `Za mało danych o najmie tej kategorii (${pool.length} w bazie, minimum 5). Dodaj umowy lub oferty tej kategorii (Dane → Własne umowy, wybierz rodzaj nieruchomości).` };
   const sc = pool.map(o => {
     const sz = sizeLog(o.m2, subject.m2, F); if (sz <= 0) return null;
