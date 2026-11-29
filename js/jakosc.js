@@ -1,5 +1,5 @@
 // Ocena materiału porównawczego i porównanie dwóch wycen. Nic tu nie zmienia wyniku wyceny: to wyłącznie opis danych, z których wynik powstał.
-import { haversine } from './engine.js';
+import { haversine, srodek as srodekR } from './engine.js';
 const pl = (x, d = 0) => x.toFixed(d).replace('.', ',');
 const med = a => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const ageOf = (c, nowTs) => c.ageY != null ? c.ageY : c.data ? (nowTs - Date.parse(c.data)) / (365.25 * 864e5) : null;
@@ -47,7 +47,7 @@ const FIELDS = [['kat', 'rodzaj'], ['m2', 'metraż'], ['dzm2', 'działka'], ['dz
 /** Porównanie starszej wyceny a z nowszą b tej samej nieruchomości (ten sam tryb). Podaje tylko fakty z zapisanych danych. */
 export function diffWyceny(a, b) {
   if (!a?.res?.ok || !b?.res?.ok) return null;
-  const mid = e => (e.res.total.lo + e.res.total.hi) / 2, ma = mid(a), mb = mid(b), ids = e => new Set(e.res.comps.map(c => c.id)), ia = ids(a), ib = ids(b);
+  const mid = e => srodekR(e.res), ma = mid(a), mb = mid(b), ids = e => new Set(e.res.comps.map(c => c.id)), ia = ids(a), ib = ids(b);
   const nowe = b.res.comps.filter(c => !ia.has(c.id)), ubyly = a.res.comps.filter(c => !ib.has(c.id)).length, zmiany = FIELDS.filter(([k]) => (a.subj[k] ?? null) !== (b.subj[k] ?? null)).map(([, n]) => n); if (JSON.stringify(a.subj.attrs ?? null) !== JSON.stringify(b.subj.attrs ?? null)) zmiany.push('cechy mieszkania');
   const pow = []; if (zmiany.length) pow.push('Zmieniono dane nieruchomości: ' + zmiany.join(', ') + '.');
   if (nowe.length || ubyly) pow.push(`Zmienił się zestaw porównań: ${nowe.length} nowych, ${ubyly} odpadło.`);

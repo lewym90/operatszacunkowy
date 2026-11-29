@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { estimateRent, estimateRentKat, estimateSale, estimateSaleKat, parkingExtra, crossCheckRent, inferDistrict, ATTRS, learnPremiums, grossYield, addrKey, migrateAddrKey, normStreet, normDz, YEAR_BANDS, yearBand } from './engine.js';
+import { estimateRent, estimateRentKat, estimateSale, estimateSaleKat, srodek as srodekR, parkingExtra, crossCheckRent, inferDistrict, ATTRS, learnPremiums, grossYield, addrKey, migrateAddrKey, normStreet, normDz, YEAR_BANDS, yearBand } from './engine.js';
 import { rcnToObjects, inneToObjects, katalog, KAT, KAT_ORDER, POD_TXT } from './rcn.js';
 import { linesFromPdf, offersFromLines, offerKey } from './pdfimport.js';
 import { flags as offerFlags } from './parseOtodom.js';
@@ -356,7 +356,7 @@ function viewWynik(p) {
   }
   const lo = roundTo(r.total.lo, step), hi = roundTo(r.total.hi, step), mid = roundTo(r.total.mid, step);
   const pm = r.comps.map(c => c.pm2), dMin = Math.min(...pm, r.pm2.lo), dMax = Math.max(...pm, r.pm2.hi), span = (dMax - dMin) || 1, X = v => ((v - dMin) / span * 100).toFixed(2);
-  const srodek = roundTo((r.total.lo + r.total.hi) / 2, step), foto = (e.teczka && (S.foto[e.teczka] || [])[0]) || katImg(s.kat), podM2 = s.m2 > 0 ? srodek / s.m2 : null;
+  const srodek = roundTo(srodekR(r), step), foto = (e.teczka && (S.foto[e.teczka] || [])[0]) || katImg(s.kat), podM2 = s.m2 > 0 ? srodek / s.m2 : null;
   html += `${foto ? `<img class="res-foto" src="${foto}" alt="">` : ''}<div class="res-addr"><b>${esc([s.ulica, s.nr].filter(Boolean).join(' ') || s.dzielnica || 'Nieruchomość')}${s.ulica ? ', ' + esc(s.miasto || 'Lublin') : ''}</b><span>${esc(subjLine(s))}</span></div>
   <div class="card hero"><div class="lbl">${esc(r.label)}</div>
     <div class="big gold"><span data-cu="${srodek}">${fmt(srodek)}</span> zł</div>
@@ -498,7 +498,7 @@ function rentPair(e) {
   const same = x => x && x.res?.ok && x.subj.tryb === other && kat(x) === kat(e) && Math.abs((+x.subj.m2 || 0) - (+e.subj.m2 || 0)) <= 0.6 && Math.abs(ts(x) - ts(e)) <= 180 * 864e5
     && (e.teczka && x.teczka ? x.teczka === e.teczka : !!e.subj.ulica && !!e.subj.nr && normStreet(x.subj.ulica || '') === normStreet(e.subj.ulica) && String(x.subj.nr || '').trim() === String(e.subj.nr).trim());
   const o = [S.last[other], ...S.wyceny].filter(same).sort((a, b) => Math.abs(ts(a) - ts(e)) - Math.abs(ts(b) - ts(e)))[0]; if (!o || !e.res.ok) return null;
-  const mid = x => (x.res.total.lo + x.res.total.hi) / 2, sal = e.subj.tryb === 'sprzedaz' ? e : o, nj = sal === e ? o : e, w = mid(sal), c = mid(nj);
+  const mid = x => srodekR(x.res), sal = e.subj.tryb === 'sprzedaz' ? e : o, nj = sal === e ? o : e, w = mid(sal), c = mid(nj);
   return { wartosc: w, czynsz: c, y: c * 12 / w * 100, zDnia: ts(o) };
 }
 function viewRaport(p) {
@@ -890,7 +890,7 @@ function pasteSheet() {
 S.histTab = 'wyceny';
 const tName = t => t.nazwa || [t.ulica, t.nr].filter(Boolean).join(' ') || 'Teczka';
 const tWyceny = id => S.wyceny.filter(e => e.teczka === id).sort((a, b) => (a.ts || 0) - (b.ts || 0));
-const midRange = e => { const r = e.res, st = e.subj.tryb === 'sprzedaz' ? 1000 : 10; return r && r.ok ? { lo: roundTo(r.total.lo, st), mid: roundTo((r.total.lo + r.total.hi) / 2, st), hi: roundTo(r.total.hi, st) } : null; };
+const midRange = e => { const r = e.res, st = e.subj.tryb === 'sprzedaz' ? 1000 : 10; return r && r.ok ? { lo: roundTo(r.total.lo, st), mid: roundTo(srodekR(r), st), hi: roundTo(r.total.hi, st) } : null; };
 const TSTAT = [['kontakt', 'Kontakt'], ['prezentacja', 'Prezentacja'], ['oferta', 'Oferta'], ['negocjacje', 'Negocjacje'], ['umowa', 'Umowa'], ['zamkniete', 'Zamknięte'], ['utracone', 'Utracone']];
 const tStatName = k => (TSTAT.find(x => x[0] === k) || [0, ''])[1];
 const todayStr = () => new Date().toLocaleDateString('sv-SE');

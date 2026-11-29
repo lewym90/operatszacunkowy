@@ -270,6 +270,33 @@ export function rentModel(pool) {
 export let RANGE_MODE = 'base';
 const qOf = (a, q) => { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.max(0, Math.round(q * (s.length - 1))))]; };
 
+// ---------- PRZEDZIAŁ WYCENY (od 1.31.0) ----------
+// Wcześniej przedział = środkowe 50% porównań; w testach na prawdziwych cenach mieściło się w nim tylko 40–50% cen (Kraków, 29.11.2026).
+// Teraz: przedział proporcjonalny wokół środka (od środek/x do środek·x), x zmierzone osobno dla rodzaju i poziomu pewności tak,
+// by objąć ok. 8 na 10 prawdziwych cen (tools/przedzial_kal.mjs: szerokość z miesięcy 7–14 wstecz, sprawdzenie na ostatnich 6).
+// Wartości: logarytm x. Środek (liczba pokazywana jako wycena) się nie zmienia; środkowe 50% porównań zostaje w total.lo50 / hi50.
+// Sprzedaż: Kraków i okolice, 29.11.2026 (pokrycie na ostatnich 6 mies.: mieszkania 78%, domy 78%, działki 84%, lokale 84%, garaże 82%). Obiekty: za mało transakcji, bez zmian.
+export const PRZEDZIAL = {
+  sprzedaz: {
+    mieszkanie: { _: 0.175, wysoka: 0.146, 'średnia': 0.209, niska: 0.339 },   // od −14% do +16% / od −19% do +23% / od −29% do +40%
+    dom: { _: 0.486, wysoka: 0.484, 'średnia': 0.484, niska: 0.521 },          // od −38% do +62% / od −41% do +68%
+    dzialka: { _: 1.169 },                                                     // od −69% do +222%
+    lokal: { _: 1.047, wysoka: 0.444, 'średnia': 0.456, niska: 1.236 },       // od −36% do +56% / od −37% do +58% / od −71% do +244%
+    garaz: { _: 0.545, 'średnia': 0.407, niska: 0.584 },                       // od −33% do +50% / od −44% do +79%
+  },
+  najem: {},
+};
+export const srodek = r => r.total.sr ?? (r.total.lo + r.total.hi) / 2;
+function kalibruj(r, subject, opts = {}) {
+  if (!r || !r.ok || opts.bezKal) return r;
+  const T = PRZEDZIAL[subject.tryb === 'najem' ? 'najem' : 'sprzedaz'][subject.kat || 'mieszkanie']; if (!T) return r;
+  const Lg = T[r.confidence?.level] ?? T._; if (!(Lg > 0)) return r;
+  const sr = (r.total.lo + r.total.hi) / 2;
+  r.total = { ...r.total, sr, lo50: r.total.lo, hi50: r.total.hi, lo: Math.min(r.total.lo, sr * Math.exp(-Lg)), hi: Math.max(r.total.hi, sr * Math.exp(Lg)) };
+  r.rangeKind = `przedział, w którym w teście na ${subject.tryb === 'najem' ? 'ofertach najmu' : 'prawdziwych transakcjach'} mieściło się ok. 8 na 10 cen`;
+  return r;
+}
+
 // ---------- NAJEM (oferty z list) ----------
 export function estimateRent(offers, subject, opts = {}) {
   offers = offers.filter(o => !o.kat || o.kat === 'mieszkanie');   // oferty innych kategorii (dom, lokal, hala) nie mieszają się z mieszkaniami
@@ -363,7 +390,7 @@ export function estimateRent(offers, subject, opts = {}) {
     r.ask = ask; r.premiums = L.ok ? L : null; r.applied = applied; r.adjusted = applied.length > 0;
     if (L.ok) r.confidence.why.push(`test wsteczny na ${L.n} ofertach: typowy błąd modelu ${(L.cv.model * 100).toFixed(0)}% (zwykła mediana: ${(L.cv.base * 100).toFixed(0)}%); 8 z 10 ofert mieści się w błędzie do ${(L.cv.p80 * 100).toFixed(0)}%`);
   }
-  return r;
+  return kalibruj(r, subject, opts);
 }
 
 // ---------- SPRZEDAŻ (transakcje RCN) ----------
@@ -439,7 +466,7 @@ export function estimateSale(tx, subject, opts = {}) {
   if (!subLL) ce.push('brak współrzędnych podmiotu');
   const r = summarize(sc, subject, 'Szacunkowa wartość rynkowa', { notes, unused, confExtra: ce });
   if (r.ok) { r.subLL = subLL; r.llKind = llKind; r.window = win; if (r_g != null) r.timeAdj = r_g; }
-  return r;
+  return kalibruj(r, subject, opts);
 }
 
 
@@ -469,7 +496,7 @@ export function estimateRentKat(offers, subject, opts = {}) {
   notes.push(`Baza tej kategorii jest mała (${pool.length} pozycji), więc przedział jest szeroki, a pewność niska. Wynik to czynsz za m² z podobnych metrażowo umów i ofert, bez korekt na cechy.`);
   const r = summarize(sc, subject, 'Szacunkowy czynsz najmu', { notes, unused: ['stan i wyposażenie (za mało danych tej kategorii)'], confExtra: ['mała baza kategorii'] });
   if (r.ok) { r.confidence.score = 1; r.confidence.level = 'niska'; }
-  return r;
+  return kalibruj(r, subject, opts);
 }
 
 // ---------- SPRZEDAŻ: pozostałe kategorie (dom, działka, lokal użytkowy, obiekt/hala, garaż) ----------
@@ -521,7 +548,7 @@ export function estimateSaleKat(tx, subject, opts = {}) {
   const ce = []; if (!subLL) ce.push('brak współrzędnych podmiotu');
   const r = summarize(sc, subject, 'Szacunkowa wartość rynkowa', { notes, unused, confExtra: ce });
   if (r.ok) { r.subLL = subLL; r.llKind = llKind; r.window = win; }
-  return r;
+  return kalibruj(r, subject, opts);
 }
 const fmtN = n => Math.round(n).toLocaleString('pl-PL');
 

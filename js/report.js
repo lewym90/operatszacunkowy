@@ -1,6 +1,7 @@
 // Raport dla klienta: rysowany na kanwie (czcionki biura) i pakowany do PDF. Nigdzie nie występuje nazwa aplikacji.
 import { KAT, POD_TXT } from './rcn.js';
 import { rentBins } from './jakosc.js';
+import { srodek as srodekR } from './engine.js';
 const W = 1240, H = 1754, M = 84;
 const C = { onyx: '#0B0B0D', gold: '#C8A44D', goldD: '#8A6C2A', goldL: '#E6CE94', bone: '#E8E5DE', paper: '#FBFAF6', ink: '#16161A', ink2: '#55544F', line: '#E3DECF' };
 const money = n => Math.round(n).toLocaleString('pl-PL');
@@ -157,7 +158,7 @@ export async function buildReport(e, ust, opts = {}) {
   const bx = M, bw = W - 2 * M, bh = 280; ctx.fillStyle = C.onyx; ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(bx, y, bw, bh, 26); ctx.fill(); ctx.stroke();
   ctx.fillStyle = C.gold; ctx.font = '700 22px Archivo'; ctx.textAlign = 'center'; ctx.fillText((sale ? 'SZACUNKOWA WARTOŚĆ RYNKOWA' : 'SZACUNKOWY CZYNSZ NAJMU, MIESIĘCZNIE').toUpperCase(), W / 2, y + 56);
   ctx.fillStyle = C.goldL; ctx.font = '400 84px Marcellus'; ctx.fillText(`${money(round(r.total.lo, step))} – ${money(round(r.total.hi, step))} zł`, W / 2, y + 148);
-  ctx.fillStyle = '#C9C5BA'; ctx.font = '400 26px Archivo'; ctx.fillText(`środek przedziału: ${money(round((r.total.lo + r.total.hi) / 2, step))} zł  ·  mediana: ${money(round(r.total.mid, step))} zł  ·  ${money(r.pm2.mid)} zł za m²`, W / 2, y + 196);
+  ctx.fillStyle = '#C9C5BA'; ctx.font = '400 26px Archivo'; ctx.fillText(`wycena: ${money(round(srodekR(r), step))} zł  ·  mediana: ${money(round(r.total.mid, step))} zł  ·  ${money(r.pm2.mid)} zł za m²`, W / 2, y + 196);
   ctx.fillText(`pewność oceny: ${LV[r.confidence.level]}  ·  liczba porównań: ${r.n}`, W / 2, y + 234); ctx.textAlign = 'left'; y += bh + 40;
   hd('Jak to policzono'); y += 4;
   text(sale ? `Metoda porównawcza. Podstawą są ceny z aktów notarialnych zapisane w Rejestrze Cen Nieruchomości (RCN) dla ${fl ? 'lokali o zbliżonej powierzchni, liczbie pokoi, piętrze i położeniu' : ({ dom: 'domów o zbliżonej powierzchni, wielkości działki i położeniu', dzialka: 'działek o zbliżonej powierzchni, przeznaczeniu i położeniu', lokal: 'lokali użytkowych o zbliżonej powierzchni, funkcji i położeniu', obiekt: 'obiektów o zbliżonej powierzchni, rodzaju i położeniu', garaz: 'garaży o zbliżonej powierzchni i położeniu' })[kat]}. Podany przedział to ${r.rangeKind}. Starsze transakcje mają mniejszą wagę.`
@@ -186,7 +187,7 @@ export async function buildReport(e, ust, opts = {}) {
   y += 14;
   }
   if (variant !== 'short' && !sale) {
-    const mark = round((r.total.lo + r.total.hi) / 2, 10), D = r.comps.length >= 10 ? rentBins(r.comps, mark) : null;
+    const mark = round(srodekR(r), 10), D = r.comps.length >= 10 ? rentBins(r.comps, mark) : null;
     if (D) { ensure(640); const own = r.comps.some(c => c.own); hd('Porównanie rynkowe'); y += 2; text(`Czynsze ${D.total} podobnych ${own ? 'ofert i umów' : 'ofert'} uwzględnionych w tej analizie.`, 25, C.ink2); y += 22;
       marketCv(ctx, D, mark, M, y, W - 2 * M, 430); y += 478; text(fl ? 'Wynik analizy uwzględnia też cechy tego mieszkania, takie jak metraż, piętro, rok budowy czy wyposażenie, dlatego nie musi wypadać na środku wykresu.' : 'Wynik analizy uwzględnia też powierzchnię i rodzaj tej nieruchomości, dlatego nie musi wypadać na środku wykresu.', 24, C.ink2); y += 26; }
   }
