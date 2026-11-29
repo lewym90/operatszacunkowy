@@ -285,6 +285,8 @@ Kraków, dane na serwerze — zrobione 25–26.11: `woj_zbieraj.sh 12` dał 45 p
 
 **Przedział w aplikacji (1.31.0):** proporcjonalny wokół środka, obejmuje ok. 8 na 10 cen (tabela `PRZEDZIAL` w engine.js, pomiar `tools/przedzial_kal.mjs`). Sprzedaż Kraków: mieszkania ±14–16% (wysoka), −19…+23% (średnia); domy −38…+62%; działki −69…+222%; lokale −37…+58% (średnia) / −71…+244% (niska); garaże −33…+50% / −44…+79%; pokrycie na ostatnich 6 mies. 78–84% (wcześniej 39–49%). Środek bez zmian (`total.sr`), środkowe 50% porównań w `total.lo50/hi50`. Najem (pomiar na serwerze 29.11, 1.31.1): mieszkania −14…+17% (wysoka) / −17…+20%, domy −35…+55%, lokale −47…+88%, hale/obiekty −56…+127%; pokrycie 76–88%; garaże bez zmian (za mało ofert).
 
+**Rok budowy z ogłoszeń w sprzedaży mieszkań (29.11, `server/rok_eksp.sh`, Kraków, 600 transakcji z 6 mies.):** ogłoszenia nie mają numeru budynku ani współrzędnych, więc rok przypisany ulicy, gdy lata z ogłoszeń zgodne (4 277 ogłoszeń, 1 004 ulice; rok ma 50–57% transakcji). Dziś 8,5%; podmioty z rokiem: −0,3 / −0,2 / −0,1 pkt (trzy progi) → BEZ PEWNEJ RÓŻNICY. Bloki 1945–1989 sugerują zysk (9,7 → 8,3%), ale próba ~55 i niespójna między progami. **Bez zmian.** Położenie (porównania z tego samego budynku i okolicy) już niesie „epokę” budynku. Ewidencja budynków Krakowa (WFS `geodezja.eco.um.krakow.pl/krakow-egib`) ma kondygnacje i rodzaj, NIE ma roku budowy; z sesji Claude niedostępna (sieć), z serwera tak.
+
 ## 11. Lista pomysłów i stan (numeracja ustalona z właścicielem 30.10)
 
 Gdy właściciel zapyta „co jeszcze jest do zrobienia”, podać punkty z sekcji „Zablokowane / czeka”.
