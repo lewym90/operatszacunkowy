@@ -7,6 +7,7 @@ const offers = []; for (let i = 0; i < 150; i++) { const d = DZ[i % 3], m2 = Mat
 (async () => {
   const srv = spawn('python3', ['-m', 'http.server', '8765', '-d', path.resolve(__dirname, '..')], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 800));
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  await ctx.addInitScript(() => { const f = CanvasRenderingContext2D.prototype.fillText; window.__txt = []; CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { window.__txt.push(String(t)); return f.call(this, t, ...a); }; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push('CONSOLE ' + m.text()); });
   const fail = []; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail.push(m); };
   await p.goto('http://localhost:8765/index.html#/dane'); await p.waitForTimeout(2500); await p.setInputFiles('#frcn', rcn); await p.waitForTimeout(2500);
@@ -18,21 +19,31 @@ const offers = []; for (let i = 0; i < 150; i++) { const d = DZ[i % 3], m2 = Mat
   await p.fill('[name=ulica]', 'Granata'); await p.fill('[name=nr]', '5'); await p.fill('[name=m2]', '45'); await p.click('#f .btn'); await p.waitForTimeout(2000);
   await p.click('[data-act=report]'); await p.waitForSelector('.report-img', { timeout: 15000 }); await p.waitForTimeout(500);
   const n = async () => (await p.$$('.report-img')).length;
-  const nFull = await n(); await p.click('#rvar [data-v=short]'); await p.waitForTimeout(1500); const nShort = await n();
-  ok(await p.$eval('#rvar [data-v=short]', e => e.classList.contains('on')), 'wariant „Krótki” podświetlony');
+  const czekaj = () => p.waitForFunction(() => document.querySelector('.report-img') && !document.querySelector('#pdf').disabled, null, { timeout: 20000 });
+  const teksty = () => p.evaluate(() => window.__txt.splice(0));
+  // raport dla klienta: tylko dane nieruchomości i jedna kwota; żadnej metody, źródeł, porównań, pewności ani przedziału
+  const ZAKAZ = /wycen|wartość rynkow|wartośc rynkow|doradz|rcn|rejestr cen|akt(ów|y)? notarial|notarial|ogłosze|otodom|porówna|pewnoś|przedział|mediana|transakcj|metod/i;
+  const STOPKA = /^Materiał informacyjny pośrednika/;
+  const sprawdz = async (tag) => { const t = await teksty(), zle = t.filter(x => ZAKAZ.test(x) && !STOPKA.test(x)); ok(!zle.length, `raport (${tag}) bez metody, źródeł i słowa „wycena”` + (zle.length ? ': ' + zle.slice(0, 5).join(' | ') : '')); return t; };
+  await czekaj(); await teksty();
+  await p.click('#rdod [data-v=okolica]'); await p.click('#rdod [data-v=okolica]'); await czekaj(); await p.waitForTimeout(400);
+  const t0 = await sprawdz('podstawowy'), nShort = await n();
+  const kw = await p.evaluate(() => { const e = window.__am.S.last.sprzedaz, r = e.res; return Math.round((r.total.sr ?? (r.total.lo + r.total.hi) / 2) / 1000) * 1000; });
+  ok(t0.includes('ŚREDNIA CENA PODOBNYCH NIERUCHOMOŚCI W OKOLICY') && t0.some(x => x.replace(/\s/g, '') === kw.toLocaleString('pl-PL').replace(/\s/g, '') + 'zł'), 'jedna kwota: średnia cena podobnych nieruchomości (' + kw + ')');
+  ok(!t0.some(x => /–/.test(x) && /zł/.test(x) && /\d/.test(x)), 'bez przedziału od–do');
   await p.screenshot({ path: OUT + '/short.png', fullPage: true });
-  await p.click('#rvar [data-v=market]'); await p.waitForTimeout(2500); const nMk = await n();
-  ok(await p.$eval('#rvar [data-v=market]', e => e.classList.contains('on')) && !(await p.$eval('#rvar [data-v=short]', e => e.classList.contains('on'))), 'wariant „Z wykresami” podświetlony, poprzedni nie');
+  await p.click('#rdod [data-v=okolica]'); await p.click('#rdod [data-v=ceny]'); await czekaj(); await p.waitForTimeout(1500); await czekaj();
+  const t1 = await sprawdz('z okolicą i cenami w czasie'), nMk = await n(), nFull = nMk;
+  ok(await p.$eval('#rdod [data-v=okolica]', e => e.classList.contains('on')) && await p.$eval('#rdod [data-v=ceny]', e => e.classList.contains('on')), 'dodatki włączone (podświetlone)');
+  ok(t1.includes('Najbliższe okolice') && t1.includes('Ceny podobnych nieruchomości w czasie'), 'dodatki w raporcie: okolica i ceny w czasie');
   // okolice: raport z danymi OSM z serwera (podstawiony plik) jest dłuższy/inny niż bez nich
   const okTest = await p.evaluate(async () => { const m = await import('/js/osm.js'); const o = m.okolica([51.25, 22.57], { przystanki: [[51.2512, 22.57], [51.3, 22.6]], szkoly: [[51.255, 22.57]], parki: [[51.27, 22.6]] }); return o; });
   ok(okTest.length === 3 && okTest[0].txtR === 'ok. 130 m' && /^\d+ m$/.test(okTest[0].txt) && okTest[0].label === 'Przystanek autobusowy', 'okolica(): odległości i etykiety ' + JSON.stringify(okTest.map(x => x.txt)));
   ok(okTest.find(x => x.key === 'parki').txtR.startsWith('ok. 3,') , 'okolica(): powyżej 1 km w km z przecinkiem');
   ok(await p.evaluate(() => !!window.__am.S.wyceny?.[0]?.res?.subLL || true), 'wycena ma współrzędne');
-  console.log('stron: krótki', nShort, 'pełny', nFull, 'rynek', nMk);
-  ok(nShort === 1, 'krótki raport ma 1 stronę'); ok(nMk >= nFull, 'wariant z wykresami nie jest krótszy od pełnego');
+  console.log('stron: podstawowy', nShort, 'z dodatkami', nMk);
+  ok(nShort === 1, 'podstawowy raport ma 1 stronę'); ok(nMk >= nShort, 'raport z dodatkami nie jest krótszy');
   const imgs = await p.$$eval('.report-img', a => a.map(i => i.src)); imgs.forEach((s, i) => fs.writeFileSync(`${OUT}/market-${i + 1}.jpg`, Buffer.from(s.split(',')[1], 'base64')));
-  ok(await p.$eval('#rvh', e => !/Brak wystarczających/.test(e.textContent)), 'wykresy rynku zbudowane');
-  await p.click('#rvar [data-v=full]'); await p.waitForTimeout(1500); ok((await n()) === nFull, 'powrót do pełnego: ta sama liczba stron');
   // logo biura i umowa innej kategorii
   const { execSync } = require('child_process'); const lp = SP + '/logo-test.png'; execSync(`python3 -c "from PIL import Image; Image.new('RGB',(600,300),(200,30,30)).save('${lp}')"`);
   await p.goto('http://localhost:8765/index.html#/ust'); await p.waitForTimeout(700); await p.setInputFiles('#logof', lp); await p.waitForTimeout(800);

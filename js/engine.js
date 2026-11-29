@@ -364,7 +364,7 @@ export function estimateRent(offers, subject, opts = {}) {
     }
     notes.push('Segmenty „nowe" i „wysoki standard" są rozpoznawane ze słów w tytułach ogłoszeń, więc zmierzone premie są raczej ostrożnym minimum.');
   } else unused.push('cechy mieszkania: za mało ofert w bazie, by zmierzyć różnice (minimum 60)');
-  const r = summarize(sc, subject, 'Szacunkowy czynsz najmu', { notes, unused });
+  const r = summarize(sc, subject, 'Średni czynsz podobnych nieruchomości', { notes, unused });
   // HYBRYDA: model z całej bazy (częściowe uśrednianie dzielnic i ulic) + najbliższe porównania; przedział z rzeczywistych błędów w teście wstecznym
   const RM = rentModel(pool);
   if (r.ok && RM) {
@@ -464,7 +464,7 @@ export function estimateSale(tx, subject, opts = {}) {
   if (subject.meble != null) unused.push('wyposażenie (RCN go nie zawiera)');
   const ce = [];
   if (!subLL) ce.push('brak współrzędnych podmiotu');
-  const r = summarize(sc, subject, 'Szacunkowa wartość rynkowa', { notes, unused, confExtra: ce });
+  const r = summarize(sc, subject, 'Średnia cena podobnych nieruchomości', { notes, unused, confExtra: ce });
   if (r.ok) { r.subLL = subLL; r.llKind = llKind; r.window = win; if (r_g != null) r.timeAdj = r_g; }
   return kalibruj(r, subject, opts);
 }
@@ -494,7 +494,7 @@ export function estimateRentKat(offers, subject, opts = {}) {
     return { id: o.id, kind: 'oferta', pm2: o.cena / o.m2, cena: o.cena, m2: o.m2, pokoje: null, pietro: null, rok: o.rok || null, opis: [o.ulica, o.dzielnica].filter(Boolean).join(', ') || subject.obszarMiasto || 'Lublin', w, local: !!(sameSt || sameDz), src: o.own ? 'własna umowa' : 'oferta z ogłoszenia' };
   }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, 40);
   notes.push(`Baza tej kategorii jest mała (${pool.length} pozycji), więc przedział jest szeroki, a pewność niska. Wynik to czynsz za m² z podobnych metrażowo umów i ofert, bez korekt na cechy.`);
-  const r = summarize(sc, subject, 'Szacunkowy czynsz najmu', { notes, unused: ['stan i wyposażenie (za mało danych tej kategorii)'], confExtra: ['mała baza kategorii'] });
+  const r = summarize(sc, subject, 'Średni czynsz podobnych nieruchomości', { notes, unused: ['stan i wyposażenie (za mało danych tej kategorii)'], confExtra: ['mała baza kategorii'] });
   if (r.ok) { r.confidence.score = 1; r.confidence.level = 'niska'; }
   return kalibruj(r, subject, opts);
 }
@@ -546,7 +546,7 @@ export function estimateSaleKat(tx, subject, opts = {}) {
   if (subject.rok != null) unused.push('rok budowy (RCN go nie zawiera dla tej kategorii)');
   if (subject.standard) unused.push('standard wykończenia (RCN go nie zawiera)');
   const ce = []; if (!subLL) ce.push('brak współrzędnych podmiotu');
-  const r = summarize(sc, subject, 'Szacunkowa wartość rynkowa', { notes, unused, confExtra: ce });
+  const r = summarize(sc, subject, 'Średnia cena podobnych nieruchomości', { notes, unused, confExtra: ce });
   if (r.ok) { r.subLL = subLL; r.llKind = llKind; r.window = win; }
   return kalibruj(r, subject, opts);
 }

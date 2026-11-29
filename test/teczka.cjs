@@ -60,7 +60,7 @@ const offers = []; for (let i = 0; i < 150; i++) { const d = DZ[i % 3], m2 = Mat
   ok(await p.$('#o-ok') != null, 'po „Zapisz i dodaj kolejną” otwiera się nowy arkusz'); await p.keyboard.press('Escape'); await p.evaluate(() => document.querySelector('#sheet .scrim').click()); await p.waitForTimeout(500);
   ok((await p.evaluate(() => window.__am.S.wlasne.length)) === 1, 'umowa zapisana');
   await p.click('[data-act=ownchk]'); await p.waitForTimeout(2500);
-  const chk = await p.$eval('#ownchk', e => e.innerText.replace(/\n/g, ' ')); ok(/W przedziale wyceny/.test(chk), 'kontrola trafności umów: ' + chk.slice(0, 120));
+  const chk = await p.$eval('#ownchk', e => e.innerText.replace(/\n/g, ' ')); ok(/W przedziale analizy/.test(chk), 'kontrola trafności umów: ' + chk.slice(0, 120));
   console.log('BŁĘDY:', errs.length ? errs : 'brak'); await b.close(); srv.kill();
   if (fail.length || errs.length) process.exit(1);
 })().catch(e => { console.error('TEST PADŁ', e); process.exit(1); });

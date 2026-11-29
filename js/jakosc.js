@@ -33,7 +33,7 @@ export function qualityOf(res, opts = {}) {
 export function compWhy(c, res, subj, opts = {}) {
   const nowTs = opts.nowTs || Date.now(), t = wTotal(res.comps), out = [];
   if (c.sameBuilding) out.push('ten sam budynek');
-  else if (res.subLL && c.lat != null) out.push(km(haversine(res.subLL, [c.lat, c.lon])) + ' od wycenianej nieruchomości (położenie wg RCN)');
+  else if (res.subLL && c.lat != null) out.push(km(haversine(res.subLL, [c.lat, c.lon])) + ' od analizowanej nieruchomości (położenie wg RCN)');
   if (subj.m2 && c.m2) { const d = (c.m2 / subj.m2 - 1) * 100; out.push(Math.abs(d) < 1 ? 'taki sam metraż' : `metraż ${d > 0 ? '+' : '−'}${pl(Math.abs(d))}%`); }
   if (c.pokoje != null && subj.pokoje != null) out.push(c.pokoje === subj.pokoje ? 'ta sama liczba pokoi' : `liczba pokoi: ${c.pokoje}`);
   if (c.pietro != null && subj.pietro != null) out.push(c.pietro === subj.pietro ? 'to samo piętro' : `piętro: ${c.pietro === 0 ? 'parter' : c.pietro}`);

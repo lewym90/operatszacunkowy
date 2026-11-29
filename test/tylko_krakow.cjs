@@ -23,10 +23,11 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.spl
   ok(await p.$('.obfirst') === null, 'brak kafelków wyboru obszaru na Starcie');
   ok(await p.evaluate(() => window.__am.S.offers.length === 30 && window.__am.S.offers.every(o => o.miasto === 'Kraków')), 'w wycenach i listach tylko oferty z Krakowa (Lublin zostaje w bazie)');
   ok(await p.evaluate(() => window.__am.S.poza.some(o => o.miasto === 'Lublin')), 'oferty Lublina nie skasowane (dane do testów)');
-  const bezLublina = {};
-  for (const h of ['#/start', '#/wycena', '#/oferty', '#/rynek', '#/mapa', '#/dane', '#/analiza', '#/historia', '#/kalkulator', '#/ogledziny', '#/raporty', '#/ust']) { await p.goto(U + h); await p.waitForTimeout(700); bezLublina[h] = !/Lubl/i.test(await p.innerText('body')); }
+  const bezLublina = {}, slowa = [];
+  for (const h of ['#/start', '#/wycena', '#/oferty', '#/rynek', '#/mapa', '#/dane', '#/analiza', '#/historia', '#/kalkulator', '#/ogledziny', '#/raporty', '#/ust']) { await p.goto(U + h); await p.waitForTimeout(700); const body = await p.innerText('body'); bezLublina[h] = !/Lubl/i.test(body); const sl = body.match(/[^\s]*(wycen|operat|wartość rynkow|szacunk|doradz)[^\s]*/gi); if (sl) slowa.push(h + ': ' + [...new Set(sl)].join(', ')); }
   const zle2 = Object.entries(bezLublina).filter(([, v]) => !v).map(([k]) => k);
   ok(!zle2.length, 'słowo „Lublin” nie pojawia się na ekranach: wszystkie główne' + (zle2.length ? ' (jest na: ' + zle2.join(', ') + ')' : ''));
+  ok(!slowa.length, 'ekrany bez słów: wycena, operat, wartość rynkowa, szacunek, doradztwo' + (slowa.length ? ' — ' + slowa.join(' | ') : ''));
   await p.goto(U + '#/wycena'); await p.waitForTimeout(500); ok(await p.$('[name="miasto"]') !== null, 'formularz wyceny z polem Miejscowość (Kraków i okolice)');
   // własna umowa wpisana w Krakowie liczy się w wycenach Krakowa
   await p.goto(U + '#/dane'); await p.waitForTimeout(500); await p.click('[data-act="own"]'); await p.waitForTimeout(400);

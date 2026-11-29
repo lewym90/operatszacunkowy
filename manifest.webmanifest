@@ -1,6 +1,6 @@
 {
-  "name": "Wycena AM",
-  "short_name": "Wycena AM",
+  "name": "Analiza cen AM",
+  "short_name": "Analiza cen",
   "description": "Narzędzie AM Nieruchomości do orientacyjnej oceny wartości sprzedaży i najmu.",
   "lang": "pl",
   "start_url": "./",

@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.30.0';
+const VERSION = '1.31.0';
 const S = { wlasne: [], teczki: [], foto: {}, dokumenty: [],
   offers: [], poza: [], katy: [], sprz: [], rcn: null, rcnInne: null, tx: [], inne: [], pool: [], stats: {}, streets: [], budynki: {}, wyceny: [], last: {},
   ust: { biuro: 'AM Nieruchomości', haslo: 'Sprawdzone do końca.', agent: '', tel: '', email: '', www: '', rcnUrl: '' },
@@ -43,7 +43,9 @@ const subjObszar = f => OBK_ === 'lublin' ? {} : { miasto: (f.miasto || '').trim
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const now = () => new Date().getFullYear();
 const LV = { 'niska': 'Niska', 'średnia': 'Średnia', 'wysoka': 'Wysoka' };
-const LVTXT = { 'niska': 'Traktuj wynik wyłącznie orientacyjnie: danych jest mało lub są mocno rozrzucone.', 'średnia': 'Dobra podstawa do rozmowy z klientem. Zweryfikuj porównania przed podaniem liczby.', 'wysoka': 'Dużo zbliżonych porównań o podobnej cenie. To nadal szacunek, nie wycena.' };
+// starsze zapisane analizy mają dawne nazwy wyniku; pokazujemy obecne
+const NAZWA_WYNIKU = { 'Szacunkowa wartość rynkowa': 'Średnia cena podobnych nieruchomości', 'Szacunkowy czynsz najmu': 'Średni czynsz podobnych nieruchomości' };
+const LVTXT = { 'niska': 'Traktuj wynik wyłącznie orientacyjnie: danych jest mało lub są mocno rozrzucone.', 'średnia': 'Dobra podstawa do rozmowy z klientem. Zweryfikuj porównania przed podaniem liczby.', 'wysoka': 'Dużo zbliżonych porównań o podobnej cenie. To nadal tylko średnia z podobnych nieruchomości.' };
 
 // Tryb awaryjny: jeśli poprzednie uruchomienie nie dotrwało do końca (przeglądarka padła przy wczytywaniu danych lub mapy), duże dane RCN nie wczytują się same.
 // Znacznik zdejmujemy po 20 s pracy albo gdy aplikacja trafi do tła/zostanie zamknięta normalnie.
@@ -54,7 +56,7 @@ const armBoot = () => { ls.set(BOOT, '1'); setTimeout(() => ls.del(BOOT), 20000)
 armBoot();
 addEventListener('pagehide', () => ls.del(BOOT)); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ls.del(BOOT); });
 // Obszar inny niż Lublin bez ofert najmu: informacja tylko w aplikacji, nigdy w raporcie dla klienta (sprzedaż sprawdzona testem 26.11.2026)
-const testBanner = () => OBK_ !== 'lublin' && S.offers.length < 50 ? `<div class="banner warn"><span>!</span><span>${OBJ().pelna}: brak jeszcze ofert najmu z tego obszaru (zbierzesz je w Danych: „Zbierz oferty teraz”), więc wycena najmu i rentowność jeszcze nie działają. Wycena sprzedaży korzysta z pełnych danych RCN i jest sprawdzona na krakowskich transakcjach.</span></div>` : '';
+const testBanner = () => OBK_ !== 'lublin' && S.offers.length < 50 ? `<div class="banner warn"><span>!</span><span>${OBJ().pelna}: brak jeszcze ofert najmu z tego obszaru (zbierzesz je w Danych: „Zbierz oferty teraz”), więc analiza czynszów i rentowność jeszcze nie działają. Analiza cen sprzedaży korzysta z pełnych danych RCN i jest sprawdzona na krakowskich transakcjach.</span></div>` : '';
 const safeBanner = () => testBanner() + (S.safe ? '<div class="banner warn"><span>!</span><span>Poprzednie uruchomienie aplikacji nie zakończyło się poprawnie, więc dane RCN (transakcje) nie zostały wczytane. <button class="chip" data-act="safeoff" style="margin-top:8px">Wczytaj dane RCN</button></span></div>' : '');
 async function safeOff() { S.safe = false; armBoot(); S.rcn = await store.get(K('rcn'), null); S.rcnInne = await store.get(K('rcnInne'), null); setTx(); render(); checkRcn(); }
 document.addEventListener('click', e => { if (e.target.closest('[data-act="safeoff"]')) safeOff(); });
@@ -105,7 +107,7 @@ function paintSync(st) {
 
 /* ---------- router ---------- */
 // Na telefonie dolny pasek: Start, Wycena, Mapa, Rynek, Więcej (reszta w menu). Na komputerze boczne menu pokazuje wszystko.
-const TABS = [['start', 'Start'], ['wycena', 'Wycena'], ['mapa', 'Mapa'], ['rynek', 'Rynek'], ['oferty', 'Oferty'], ['historia', 'Teczki'], ['dane', 'Dane'], ['ust', 'Ustawienia']];
+const TABS = [['start', 'Start'], ['wycena', 'Analiza'], ['mapa', 'Mapa'], ['rynek', 'Rynek'], ['oferty', 'Oferty'], ['historia', 'Teczki'], ['dane', 'Dane'], ['ust', 'Ustawienia']];
 const MAIN = ['start', 'wycena', 'mapa', 'rynek'];
 const MENU = [['ogledziny', 'Karta oględzin', 'wycena'], ['oferty', 'Monitoring ofert', 'oferty'], ['historia', 'Teczki i historia', 'teczki'], ['raporty', 'Raporty PDF', 'raport'], ['kalkulator', 'Kalkulator inwestycyjny', 'kalk'], ['dane', 'Dane i import', 'dane'], ['ust', 'Ustawienia', 'ust']];
 function menuSheet() {
@@ -114,7 +116,7 @@ function menuSheet() {
 }
 function tabs(active) {
   const n = remindN();
-  $('#tabs').innerHTML = '<div class="in-tabs"><div class="brand"><img src="icons/logo-am.png" alt=""><b>WYCENA AM</b><span>AM Nieruchomości</span></div>' + TABS.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}${MAIN.includes(k) ? '' : ' xtra'}">${ICON[k]}${k === 'historia' && n ? `<i class="nb">${n}</i>` : ''}<span>${l}</span></a>`).join('')
+  $('#tabs').innerHTML = '<div class="in-tabs"><div class="brand"><img src="icons/logo-am.png" alt=""><b>ANALIZA CEN AM</b><span>AM Nieruchomości</span></div>' + TABS.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}${MAIN.includes(k) ? '' : ' xtra'}">${ICON[k]}${k === 'historia' && n ? `<i class="nb">${n}</i>` : ''}<span>${l}</span></a>`).join('')
     + `<button type="button" class="more ${MAIN.includes(active) ? '' : 'on'}" data-menu aria-label="Więcej">${ICON.wiecej}${n ? `<i class="nb">${n}</i>` : ''}<span>Więcej</span></button></div>`;
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-menu]')) menuSheet(); });
@@ -157,7 +159,7 @@ const obszPill = () => OB.WYBOR ? `<button type="button" class="obsz" data-area 
 // Wybór obszaru: kafelki (przy pierwszym wejściu i z pigułki w nagłówku). Dane każdego obszaru zostają na urządzeniu, przełączenie nie kasuje niczego.
 function obszarSheet(first) {
   openSheet(`<div class="eyebrow">${first ? 'Na jakim obszarze pracujesz?' : 'Obszar pracy'}</div><div class="obtiles">${OB.LISTA.map(k => { const O = OB.get(k); return `<button type="button" class="obt${k === OBK_ ? ' on' : ''}" data-ob="${k}"><b>${O.pelna}</b><small>${O.opis}</small></button>`; }).join('')}</div>
-    <p class="tiny muted" style="margin:12px 0 0">Każdy obszar ma osobne transakcje RCN, mapę, rynek i oferty. Teczki i historia wycen są wspólne. Zmienisz to w każdej chwili pigułką z nazwą obszaru w nagłówku.</p>`,
+    <p class="tiny muted" style="margin:12px 0 0">Każdy obszar ma osobne transakcje RCN, mapę, rynek i oferty. Teczki i historia analiz są wspólne. Zmienisz to w każdej chwili pigułką z nazwą obszaru w nagłówku.</p>`,
     p => $$('[data-ob]', p).forEach(b => b.onclick = async () => { closeSheet(); await setObszar(b.dataset.ob); }));
 }
 async function setObszar(k) {
@@ -174,7 +176,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-area]')) o
 const head = (title, sub, back, line) => `<div class="top">${back ? `<button class="back" data-back aria-label="Wróć">${ICON.back}</button>` : `<button class="back burger" data-menu aria-label="Menu">${ICON.menu}</button>`}<div class="ttl"><h1>${title}</h1>${sub ? `<small class="${line ? 'line' : ''}">${sub}</small>` : ''}${obszPill()}</div><img class="mark" src="icons/logo-am.png" alt="AM Nieruchomości"></div>`;
 
 /* ---------- START ---------- */
-const TILES = [['sale', 'Wycena sprzedaży', 'sprzedaz'], ['rent', 'Wycena najmu', 'najem'], ['#/rynek', 'Rynek i trendy', 'rynek'], ['#/kalkulator', 'Kalkulator inwestycyjny', 'kalkulator'], ['#/mapa', 'Mapa transakcji', 'mapa'], ['#/oferty', 'Monitoring ofert', 'oferty'], ['tec', 'Teczki i CRM', 'teczki'], ['#/raporty', 'Raporty PDF', 'raporty']];
+const TILES = [['sale', 'Ceny sprzedaży', 'sprzedaz'], ['rent', 'Czynsze najmu', 'najem'], ['#/rynek', 'Rynek i trendy', 'rynek'], ['#/kalkulator', 'Kalkulator inwestycyjny', 'kalkulator'], ['#/mapa', 'Mapa transakcji', 'mapa'], ['#/oferty', 'Monitoring ofert', 'oferty'], ['tec', 'Teczki i CRM', 'teczki'], ['#/raporty', 'Raporty PDF', 'raporty']];
 const odm = (n, a, b, c) => `${fmt(n)} ${n === 1 ? a : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c}`;
 // Krótkie informacje na kafelkach: wyłącznie z danych w aplikacji, przy braku danych opis funkcji
 function tileInfo(k) {
@@ -190,7 +192,7 @@ function tileInfo(k) {
 let startMemo = null;
 function viewStart() {
   const n = remindN();
-  const html = `<div class="home-hero"><img class="hh-img" src="img/start.webp" alt=""><div class="hh-top"><img class="home-logo" src="icons/logo-am.png" alt="AM Nieruchomości"><div><h1 class="gold">OPERAT<br>SZACUNKOWY</h1>${obszPill()}</div><button class="bell" data-act="bell" aria-label="Zadania i przypomnienia${n ? ': ' + n : ''}">${ICON.dzwonek}${n ? `<i class="nb">${n}</i>` : ''}</button></div>
+  const html = `<div class="home-hero"><img class="hh-img" src="img/start.webp" alt=""><div class="hh-top"><img class="home-logo" src="icons/logo-am.png" alt="AM Nieruchomości"><div><h1 class="gold">ANALIZA<br>CEN</h1>${obszPill()}</div><button class="bell" data-act="bell" aria-label="Zadania i przypomnienia${n ? ': ' + n : ''}">${ICON.dzwonek}${n ? `<i class="nb">${n}</i>` : ''}</button></div>
     <div class="hh-stats"><div class="hs"><b id="hs-m">—</b><span>mediana zł/m², mieszkania</span></div><div class="hs"><b id="hs-y">—</b><span>zmiana rok do roku</span></div></div></div>${safeBanner()}${S.obWybrany || !OB.WYBOR ? '' : `<div class="card obfirst"><div class="eyebrow">Na jakim obszarze pracujesz?</div><div class="obtiles two">${OB.LISTA.map(k => { const O = OB.get(k); return `<button type="button" class="obt${k === OBK_ ? ' on' : ''}" data-ob="${k}"><b>${O.pelna}</b><small>${O.opis}</small></button>`; }).join('')}</div><p class="tiny muted" style="margin:10px 0 0">Później zmienisz to pigułką z nazwą obszaru w nagłówku.</p></div>`}
   <div class="tiles"><button type="button" class="tile wide" data-tile="#/ogledziny" style="background-image:url(img/t-ogledziny.webp)"><span class="tl"><b>Karta oględzin</b><small>Ocena standardu, 25 punktów</small></span></button>${TILES.map(([k, l, im]) => `<button type="button" class="tile" data-tile="${k}" style="background-image:url(img/t-${im}.webp)"><span class="tl"><b>${l}</b><small>${esc(tileInfo(k))}</small></span></button>`).join('')}</div>
   <div class="skyline" aria-hidden="true"><img src="img/panorama.webp" alt=""></div>`;
@@ -206,9 +208,9 @@ function viewStart() {
 /* ---------- RAPORTY (lista gotowych wycen, z których powstaje raport PDF) ---------- */
 function viewRaporty() {
   const cur = ['sprzedaz', 'najem'].map(k => S.last[k]).filter(e => e && e.res.ok && !e.id), ok = S.wyceny.filter(e => e.res.ok);
-  const row = (e, href) => { const s = e.subj, sale = s.tryb === 'sprzedaz', st = sale ? 1000 : 10; return `<a class="card" href="${href}" style="display:block;text-decoration:none;color:inherit"><div class="eyebrow">${sale ? 'Sprzedaż' : 'Najem'}${e.ts ? ' · ' + new Date(e.ts).toLocaleDateString('pl-PL') : ' · bieżąca wycena'}</div><h3>${fmt(roundTo(e.res.total.lo, st))} – ${fmt(roundTo(e.res.total.hi, st))} zł</h3><div class="muted small">${esc(subjLine(s))}</div></a>`; };
-  const html = head('Raporty PDF', 'Raport powstaje z gotowej wyceny', true) + (cur.length || ok.length ? cur.map(e => row(e, '#/raport/cur/' + e.subj.tryb)).join('') + ok.map(e => row(e, '#/raport/h/' + e.id)).join('') : '<div class="empty"><b>Brak wycen</b>Oszacuj wartość nieruchomości, a stąd przygotujesz dla niej raport PDF.</div><a class="btn" href="#/wycena" style="text-decoration:none">Nowa wycena</a>');
-  const docs = S.dokumenty, hist = docs.length ? `<div class="card"><div class="eyebrow">Wygenerowane dokumenty (${docs.length})</div>${docs.slice(0, 50).map(d => `<div class="kv"><span>${esc(d.no)} · ${esc(d.typ)}<br><small>${new Date(d.ts).toLocaleDateString('pl-PL')} · ${esc(d.opis || '')}</small></span>${d.wid && S.wyceny.some(w => w.id === d.wid) ? `<b><a class="clink" href="#/wynik/h/${esc(d.wid)}">wycena ↗</a></b>` : ''}</div>`).join('')}<p class="tiny muted" style="margin:8px 0 0">Plików PDF aplikacja nie przechowuje; tu zostaje numer i data.</p></div>` : '';
+  const row = (e, href) => { const s = e.subj, sale = s.tryb === 'sprzedaz', st = sale ? 1000 : 10; return `<a class="card" href="${href}" style="display:block;text-decoration:none;color:inherit"><div class="eyebrow">${sale ? 'Sprzedaż' : 'Najem'}${e.ts ? ' · ' + new Date(e.ts).toLocaleDateString('pl-PL') : ' · bieżąca analiza'}</div><h3>${fmt(roundTo(e.res.total.lo, st))} – ${fmt(roundTo(e.res.total.hi, st))} zł</h3><div class="muted small">${esc(subjLine(s))}</div></a>`; };
+  const html = head('Raporty PDF', 'Raport powstaje z gotowej analizy', true) + (cur.length || ok.length ? cur.map(e => row(e, '#/raport/cur/' + e.subj.tryb)).join('') + ok.map(e => row(e, '#/raport/h/' + e.id)).join('') : '<div class="empty"><b>Brak analiz</b>Przeanalizuj ceny podobnych nieruchomości, a stąd przygotujesz dla niej raport PDF.</div><a class="btn" href="#/wycena" style="text-decoration:none">Nowa analiza</a>');
+  const docs = S.dokumenty, hist = docs.length ? `<div class="card"><div class="eyebrow">Wygenerowane dokumenty (${docs.length})</div>${docs.slice(0, 50).map(d => `<div class="kv"><span>${esc(d.no)} · ${esc(d.typ)}<br><small>${new Date(d.ts).toLocaleDateString('pl-PL')} · ${esc(d.opis || '')}</small></span>${d.wid && S.wyceny.some(w => w.id === d.wid) ? `<b><a class="clink" href="#/wynik/h/${esc(d.wid)}">analiza ↗</a></b>` : ''}</div>`).join('')}<p class="tiny muted" style="margin:8px 0 0">Plików PDF aplikacja nie przechowuje; tu zostaje numer i data.</p></div>` : '';
   return [html + hist, v => { $('[data-back]', v).onclick = () => go('#/start'); }];
 }
 
@@ -229,7 +231,7 @@ function viewWycena() {
   const stat = sale ? (S.pool.length ? `Baza RCN: ${fmt(S.pool.length)} transakcji${flat ? '' : `, w tym ${fmt(katN)} z kategorii „${KAT[kat].n}”`}` : '') : (S.offers.length ? `Baza ofert najmu: ${fmt(S.offers.length)}` : '');
   const chipsHTML = (name, opts, cur) => `<div class="chips" data-chips="${name}">${opts.map(([v, n]) => `<button type="button" class="chip ${cur === v ? 'on' : ''}" data-v="${v}">${n}</button>`).join('')}</div>`;
   const po = POD_OPT[kat];
-  const html = head(sale ? 'Wycena sprzedaży' : 'Wycena najmu') + safeBanner() + `
+  const html = head(sale ? 'Analiza cen sprzedaży' : 'Analiza czynszu najmu') + safeBanner() + `
   <div class="seg" data-v="${sale ? 0 : 1}"><i></i><button data-t="sprzedaz" class="${sale ? 'on' : ''}">Sprzedaż</button><button data-t="najem" class="${sale ? '' : 'on'}">Najem</button></div>
   ${katImg(kat) ? `<img class="res-foto sm" src="${katImg(kat)}" alt="">` : ''}<div class="field" style="margin-top:14px"><span>Rodzaj nieruchomości</span><div class="chips" data-katsel>${KAT_ORDER.filter(k => k !== 'zabudowana').map(k => `<button type="button" class="chip ${kat === k ? 'on' : ''}" data-v="${k}">${KAT[k].n}</button>`).join('')}</div></div>
   ${ready ? `<div class="banner"><span>◈</span><span>${stat}. Wynik zawsze jako przedział z oceną pewności.</span></div>`
@@ -253,8 +255,8 @@ function viewWycena() {
     <div class="field"><span>Parking / garaż</span>${chipsHTML('parking', [['brak', 'Brak'], ['wliczony', 'Jest w cenie czynszu'], ['osobno', 'Jest osobno płatny']], f.parking || 'brak')}</div>`}
     ${sale || !flat ? '' : `<div class="field"><span>Wyposażenie</span>${chipsHTML('meble', [['', 'Nie wiem'], ['tak', 'Umeblowane'], ['nie', 'Bez mebli']], f.meble)}</div>`}
     ${sale && flat ? `<label class="check"><input type="checkbox" name="zap" ${f.zapamietaj ? 'checked' : ''}> Zapamiętaj rok budowy dla tego adresu</label>` : ''}
-    <p class="tiny muted" style="margin:6px 0 14px">${sale ? (flat ? 'Standard trafia do raportu jako informacja i nie zmienia wyniku.' : 'Dla tej kategorii RCN nie zna standardu ani roku budowy, więc trafiają do raportu jako informacja i nie zmieniają wyniku. Wynik zależy od powierzchni, rodzaju, położenia i daty transakcji.') : (flat ? 'Rok budowy i standard zmieniają wynik tylko wtedy, gdy baza ofert pozwala zmierzyć różnicę z przedziałem pewności. Wyposażenie trafia do raportu jako informacja.' : 'Wycena najmu tej kategorii powstaje z ofert najmu zapisanych w bazie dla tej kategorii.')}</p>
-    <button class="btn" type="submit">Oszacuj wartość</button>
+    <p class="tiny muted" style="margin:6px 0 14px">${sale ? (flat ? 'Standard trafia do raportu jako informacja i nie zmienia wyniku.' : 'Dla tej kategorii RCN nie zna standardu ani roku budowy, więc trafiają do raportu jako informacja i nie zmieniają wyniku. Wynik zależy od powierzchni, rodzaju, położenia i daty transakcji.') : (flat ? 'Rok budowy i standard zmieniają wynik tylko wtedy, gdy baza ofert pozwala zmierzyć różnicę z przedziałem pewności. Wyposażenie trafia do raportu jako informacja.' : 'Analiza czynszu tej kategorii powstaje z ofert najmu zapisanych w bazie dla tej kategorii.')}</p>
+    <button class="btn" type="submit">Pokaż ceny podobnych</button>
   </form>`;
   return [html, v => {
     $$('.seg button', v).forEach(b => b.onclick = () => { readForm(v); S.form.tryb = b.dataset.t; render(); });
@@ -341,13 +343,13 @@ const KIMG = ['mieszkanie', 'dom', 'dzialka', 'lokal', 'obiekt', 'garaz'], katIm
 // Pewność jako łuk z trzech części: poziom z silnika wyceny, bez procentów, których silnik nie liczy
 function confGauge(c) {
   const R = 74, cx = 90, cy = 88, pt = a => `${(cx + R * Math.cos(a)).toFixed(1)} ${(cy - R * Math.sin(a)).toFixed(1)}`, seg = i => { const a0 = Math.PI - i * Math.PI / 3 - .05, a1 = Math.PI - (i + 1) * Math.PI / 3 + .05; return `M${pt(a0)} A${R} ${R} 0 0 1 ${pt(a1)}`; };
-  return `<div class="gauge2" role="img" aria-label="Pewność wyceny: ${LV[c.level]}"><svg viewBox="0 0 180 100"><defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#8A6C2A"/><stop offset="1" stop-color="#F3E3B3"/></linearGradient></defs>${[0, 1, 2].map(i => `<path d="${seg(i)}" fill="none" stroke="${i < c.score ? 'url(#gg)' : '#232329'}" stroke-width="11" stroke-linecap="round"/>`).join('')}</svg><div class="g2t"><b>${LV[c.level]}</b><span>pewność wyceny</span></div></div>`;
+  return `<div class="gauge2" role="img" aria-label="Pewność wyniku: ${LV[c.level]}"><svg viewBox="0 0 180 100"><defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#8A6C2A"/><stop offset="1" stop-color="#F3E3B3"/></linearGradient></defs>${[0, 1, 2].map(i => `<path d="${seg(i)}" fill="none" stroke="${i < c.score ? 'url(#gg)' : '#232329'}" stroke-width="11" stroke-linecap="round"/>`).join('')}</svg><div class="g2t"><b>${LV[c.level]}</b><span>pewność wyniku</span></div></div>`;
 }
 function viewWynik(p) {
   const e = getEntry(p);
-  if (!e) return [head('Wynik', '', true) + '<div class="empty"><b>Brak wyniku</b>Wróć do formularza i oszacuj wartość.</div>', v => $('[data-back]', v).onclick = () => go('#/wycena')];
+  if (!e) return [head('Wynik', '', true) + '<div class="empty"><b>Brak wyniku</b>Wróć do formularza i uruchom analizę.</div>', v => $('[data-back]', v).onclick = () => go('#/wycena')];
   const { subj: s, res: r } = e, sale = s.tryb === 'sprzedaz', step = sale ? 1000 : 10, saved = !!e.id;
-  let html = head(sale ? 'Wycena sprzedaży' : 'Wycena najmu', r.ok ? '' : esc(subjLine(s)), true, true) + (s.miasto ? testBanner() : '');
+  let html = head(sale ? 'Analiza cen sprzedaży' : 'Analiza czynszu najmu', r.ok ? '' : esc(subjLine(s)), true, true) + (s.miasto ? testBanner() : '');
   if (!r.ok) {
     html += `<div class="card"><div class="eyebrow">Brak wyniku</div><h3>Za mało danych</h3><p class="muted">${esc(r.reason)}</p>
       <p class="small muted">Aplikacja nie podaje liczby, gdy nie ma na czym jej oprzeć. Zaimportuj więcej danych w zakładce <b>Dane</b> albo zmień kryteria.</p></div>
@@ -358,16 +360,16 @@ function viewWynik(p) {
   const pm = r.comps.map(c => c.pm2), dMin = Math.min(...pm, r.pm2.lo), dMax = Math.max(...pm, r.pm2.hi), span = (dMax - dMin) || 1, X = v => ((v - dMin) / span * 100).toFixed(2);
   const srodek = roundTo(srodekR(r), step), foto = (e.teczka && (S.foto[e.teczka] || [])[0]) || katImg(s.kat), podM2 = s.m2 > 0 ? srodek / s.m2 : null;
   html += `${foto ? `<img class="res-foto" src="${foto}" alt="">` : ''}<div class="res-addr"><b>${esc([s.ulica, s.nr].filter(Boolean).join(' ') || s.dzielnica || 'Nieruchomość')}${s.ulica ? ', ' + esc(s.miasto || 'Lublin') : ''}</b><span>${esc(subjLine(s))}</span></div>
-  <div class="card hero"><div class="lbl">${esc(r.label)}</div>
+  <div class="card hero"><div class="lbl">${esc(NAZWA_WYNIKU[r.label] || r.label)}</div>
     <div class="big gold"><span data-cu="${srodek}">${fmt(srodek)}</span> zł</div>
     <div class="sub">${podM2 ? fmt(podM2) + ' zł/m²' : ''}${sale ? '' : (podM2 ? ' · ' : '') + 'miesięcznie'}</div>
     ${confGauge(r.confidence)}
-    <div class="res-lbl">Przedział wartości:</div><div class="res-rng"><span data-cu="${lo}">${fmt(lo)}</span> – <span data-cu="${hi}">${fmt(hi)}</span> zł</div><div class="sub">${r.rangeKind}</div>
+    <div class="res-lbl">Przedział cen podobnych nieruchomości:</div><div class="res-rng"><span data-cu="${lo}">${fmt(lo)}</span> – <span data-cu="${hi}">${fmt(hi)}</span> zł</div><div class="sub">${r.rangeKind}</div>
     <button class="btn" type="button" data-act="szcz">Zobacz szczegóły</button></div>
   <div class="card" id="szcz"><div class="eyebrow">Rozkład porównań</div><div class="range"><div class="t" style="left:${X(r.pm2.mid)}%">mediana ${fmt(r.pm2.mid)} zł/m²</div><div class="track"><div class="fill" style="left:${X(r.pm2.lo)}%;width:${Math.max(1, X(r.pm2.hi) - X(r.pm2.lo))}%"></div></div>
       ${r.comps.slice(0, 40).map(c => `<div class="dot" style="left:${X(c.pm2)}%"></div>`).join('')}<div class="mid" style="left:${X(r.pm2.mid)}%"></div>
       <div class="t b" style="left:0;transform:none">${fmt(dMin)}</div><div class="t b" style="left:100%;transform:translateX(-100%)">${fmt(dMax)} zł/m²</div></div></div>
-  <div class="stats"><div class="stat"><b>${r.n}</b><span>porównań</span></div><div class="stat"><b>${fmt(mid)}</b><span>wartość centralna, zł</span></div><div class="stat"><b>${fmt(r.pm2.mid)}</b><span>zł za m²</span></div></div>
+  <div class="stats"><div class="stat"><b>${r.n}</b><span>porównań</span></div><div class="stat"><b>${fmt(mid)}</b><span>wynik (średnia), zł</span></div><div class="stat"><b>${fmt(r.pm2.mid)}</b><span>zł za m²</span></div></div>
   <div class="card"><div class="eyebrow">Pewność wyniku</div><div class="conf"><div class="gauge" data-l="${r.confidence.score}">${[1, 2, 3].map(i => `<i class="${i <= r.confidence.score ? 'on' : ''}"></i>`).join('')}</div><b>${LV[r.confidence.level]}</b></div>
     <p class="small muted" style="margin:10px 0 0">${LVTXT[r.confidence.level]}</p>
     <details style="margin-top:8px"><summary class="small" style="color:var(--gold-l);cursor:pointer">Dlaczego tak?</summary><ul class="clean">${r.confidence.why.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="tiny muted">Progi są orientacyjne i wymagają skalibrowania na prawdziwych transakcjach.</p></details></div>`;
@@ -379,7 +381,7 @@ function viewWynik(p) {
     const c = r.cross;
     html += c.ok ? `<div class="card"><div class="eyebrow">Kontrola ze sprzedażą</div>
       <h3>${fmt(roundTo(c.implied.lo, 10))} – ${fmt(roundTo(c.implied.hi, 10))} zł</h3>
-      <p class="small muted" style="margin:6px 0 0">Czynsz wyliczony z szacunkowej wartości mieszkania (${fmt(roundTo(c.sale.total.lo, 1000))} – ${fmt(roundTo(c.sale.total.hi, 1000))} zł, RCN) i zmierzonego w Twoich danych stosunku czynszu do wartości: rentowność brutto ok. ${c.grossYieldPct.toFixed(1).replace('.', ',')}% rocznie (zmierzone na ${c.pairs} ${c.unit} z ofertami i transakcjami).</p>
+      <p class="small muted" style="margin:6px 0 0">Czynsz wyliczony ze średniej ceny podobnych mieszkań (${fmt(roundTo(c.sale.total.lo, 1000))} – ${fmt(roundTo(c.sale.total.hi, 1000))} zł, RCN) i zmierzonego w Twoich danych stosunku czynszu do wartości: rentowność brutto ok. ${c.grossYieldPct.toFixed(1).replace('.', ',')}% rocznie (zmierzone na ${c.pairs} ${c.unit} z ofertami i transakcjami).</p>
       <div class="kv" style="margin-top:8px"><span>Zgodność z wynikiem z ofert</span><b>${c.agreement || '—'}${c.diffPct != null ? ` (środek ${c.diffPct > 0 ? '+' : '−'}${Math.abs(c.diffPct).toFixed(0)}%)` : ''}</b></div>
       ${c.vsBase ? `<p class="tiny muted" style="margin:8px 0 0">RCN nie zna standardu ani rodzaju budownictwa, więc kontrolę porównano z czynszem BEZ korekty segmentu (${fmt(roundTo(c.vsBase.lo, 10))} – ${fmt(roundTo(c.vsBase.hi, 10))} zł), czyli dla mieszkania przeciętnego standardu.</p>` : ''}
       <p class="tiny muted" style="margin:8px 0 0">Stosunek czynszu do wartości: ${esc(c.basis || '')}. Obie strony przeliczono do metrażu ${String(subj_m2(e)).replace('.', ',')} m² (czynsz za m² zmienia się z metrażem o ${(c.sizeEffect.rent * 100).toFixed(0)}% na każde 100% metrażu, cena sprzedaży o ${(c.sizeEffect.sale * 100).toFixed(0)}%).</p>
@@ -391,12 +393,12 @@ function viewWynik(p) {
     const ls = S.last.sprzedaz, y = ls && ls.res.ok && normStreet(ls.subj.ulica) === normStreet(s.ulica) && ls.subj.m2 === s.m2 ? grossYield(ls.res, r) : null;
     if (s.parking === 'osobno') html += `<div class="card"><div class="eyebrow">Parking płatny osobno</div>${r.parking && r.parking.ok ? `<div class="kv"><span>Typowo miesięcznie</span><b>${fmt(roundTo(r.parking.lo, 10))} – ${fmt(roundTo(r.parking.hi, 10))} zł</b></div><div class="kv"><span>Mediana</span><b>${fmt(roundTo(r.parking.mid, 10))} zł</b></div><p class="tiny muted" style="margin:8px 0 0">Z ${r.parking.n} ofert, w których ogłoszenie podaje osobną opłatę. Dolicz do czynszu za mieszkanie.</p>` : `<p class="small muted" style="margin:0">Za mało ofert z podaną opłatą za parking (${r.parking ? r.parking.n : 0} z wymaganych 5). Kwotę ustal z właścicielem.</p>`}</div>`;
     if (r.adminTotal) html += `<div class="card"><div class="kv"><span>Czynsz administracyjny (mediana)</span><b>ok. ${fmt(roundTo(r.adminTotal, 10))} zł</b></div></div>`;
-    if (y) html += `<div class="card"><div class="eyebrow">Rentowność brutto (orientacyjnie)</div><h3>${y.lo.toFixed(1)}% – ${y.hi.toFixed(1)}%</h3><p class="small muted">Roczny najem do wartości, z dwóch niezależnych szacunków. Bez podatków i kosztów.</p></div>`;
+    if (y) html += `<div class="card"><div class="eyebrow">Rentowność brutto (orientacyjnie)</div><h3>${y.lo.toFixed(1)}% – ${y.hi.toFixed(1)}%</h3><p class="small muted">Roczny najem do wartości, z dwóch niezależnych analiz. Bez podatków i kosztów.</p></div>`;
   } else html += `<div class="card"><div class="kv"><span>Źródło</span><b>RCN (akty notarialne)</b></div><div class="kv"><span>Okno czasu</span><b>ostatnie ${r.window || 3} lat</b></div></div>`;
   html += `<div class="card"><div class="eyebrow">Uwagi do wyniku</div><ul class="clean note-warn">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
-    ${r.unused.length ? `<div class="eyebrow" style="margin-top:14px">Nie uwzględniono w wycenie</div><ul class="clean">${r.unused.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>`;
+    ${r.unused.length ? `<div class="eyebrow" style="margin-top:14px">Nie uwzględniono w analizie</div><ul class="clean">${r.unused.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>`;
   const withLL = r.comps.filter(c => c.lat != null);
-  if (sale && r.subLL && withLL.length >= 3) html += `<div class="card"><div class="eyebrow">Położenie porównań</div><div class="mapbox sm" id="resmap">${mapSVG(r)}</div><div id="reslegend"></div><p class="tiny muted" style="margin:8px 0 0">Złoty pierścień: lokal wyceniany (${esc(r.llKind || '')}). Większy punkt = większa waga porównania; kolor = cena za m². Dotknij punktu, aby zobaczyć transakcję.</p></div>`;
+  if (sale && r.subLL && withLL.length >= 3) html += `<div class="card"><div class="eyebrow">Położenie porównań</div><div class="mapbox sm" id="resmap">${mapSVG(r)}</div><div id="reslegend"></div><p class="tiny muted" style="margin:8px 0 0">Złoty pierścień: analizowany lokal (${esc(r.llKind || '')}). Większy punkt = większa waga porównania; kolor = cena za m². Dotknij punktu, aby zobaczyć transakcję.</p></div>`;
   html += `<div class="card"><div class="eyebrow">Porównania (${r.comps.length})</div><div id="comps">${r.comps.slice(0, 10).map((c, i) => compHTML(c, i, sale, e)).join('')}</div>${r.comps.length > 10 ? '<button class="btn ghost" data-act="more" style="margin-top:10px">Pokaż wszystkie</button>' : ''}</div>
   ${ogledKarta(e)}<div id="okol"></div>
   <div class="row">${saved ? '' : '<button class="btn ghost" data-act="save">Zapisz do historii</button>'}<button class="btn" data-act="report">Raport dla klienta</button></div>
@@ -492,66 +494,46 @@ function realSheet(e) {
 // Dopisek urządzenia sprawia, że dwa urządzenia bez połączenia nie wystawią tego samego numeru.
 const devCode = () => { let c = ls.get('am-dev'); if (!c) { c = Math.random().toString(36).slice(2, 4).toUpperCase().padEnd(2, 'X'); ls.set('am-dev', c); } return c; };
 function nextDoc(now = new Date()) { const y = now.getFullYear(), max = S.dokumenty.reduce((m, d) => { const a = /^AM\/(\d+)\/(\d+)/.exec(d.no); return a && +a[1] === y ? Math.max(m, +a[2]) : m; }, 0); return `AM/${y}/${String(max + 1).padStart(4, '0')}-${devCode()}`; }
-// Para wycen tej samej nieruchomości: ten sam rodzaj i metraż, ta sama teczka albo (poza teczkami) ten sam adres; najbliższa w czasie, nie starsza niż 180 dni od tej wyceny
-function rentPair(e) {
-  const other = e.subj.tryb === 'sprzedaz' ? 'najem' : 'sprzedaz', kat = x => x.subj.kat || 'mieszkanie', ts = x => x.ts || 0;
-  const same = x => x && x.res?.ok && x.subj.tryb === other && kat(x) === kat(e) && Math.abs((+x.subj.m2 || 0) - (+e.subj.m2 || 0)) <= 0.6 && Math.abs(ts(x) - ts(e)) <= 180 * 864e5
-    && (e.teczka && x.teczka ? x.teczka === e.teczka : !!e.subj.ulica && !!e.subj.nr && normStreet(x.subj.ulica || '') === normStreet(e.subj.ulica) && String(x.subj.nr || '').trim() === String(e.subj.nr).trim());
-  const o = [S.last[other], ...S.wyceny].filter(same).sort((a, b) => Math.abs(ts(a) - ts(e)) - Math.abs(ts(b) - ts(e)))[0]; if (!o || !e.res.ok) return null;
-  const mid = x => srodekR(x.res), sal = e.subj.tryb === 'sprzedaz' ? e : o, nj = sal === e ? o : e, w = mid(sal), c = mid(nj);
-  return { wartosc: w, czynsz: c, y: c * 12 / w * 100, zDnia: ts(o) };
-}
 function viewRaport(p) {
   const e = p[1] === 'h' ? S.wyceny.find(w => w.id === p[2]) : S.last[p[2]];
   const back = () => history.length > 1 ? history.back() : go('#/wycena');
-  if (!e || !e.res.ok) return [head('Raport', '', true) + '<div class="empty"><b>Brak wyniku</b>Raport powstaje z gotowej wyceny.</div>', v => $('[data-back]', v).onclick = back];
-  const VAR = [['short', 'Krótki'], ['full', 'Pełny'], ['market', 'Z wykresami'], ['inwest', 'Inwestycyjny'], ['lokal', 'Lokalizacja'], ['rent', 'Rentowność'], ['rynek', 'Rynek lokalny']];
-  let variant = 'full'; try { variant = localStorage.getItem('am-rapvar') || 'full'; } catch { }
-  if (!VAR.some(x => x[0] === variant)) variant = 'full';
-  const html = head('Raport', 'Dla klienta', true) + `<div class="chips" id="rvar" style="margin-bottom:12px">${VAR.map(([k, n]) => `<button type="button" class="chip ${k === variant ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>
-    <p class="tiny muted" id="rvh" style="margin:-4px 0 12px"></p><div id="rp"><div class="empty"><b>Przygotowuję raport…</b></div></div>
+  if (!e || !e.res.ok) return [head('Raport', '', true) + '<div class="empty"><b>Brak wyniku</b>Raport powstaje z gotowej analizy.</div>', v => $('[data-back]', v).onclick = back];
+  // Raport dla klienta: dane nieruchomości i jedna kwota (średnia cen podobnych nieruchomości w okolicy). Dodatki do wyboru: okolica, ceny w czasie.
+  const sale = e.subj.tryb === 'sprzedaz', DOD = [['okolica', 'Najbliższe okolice'], ...(sale ? [['ceny', 'Ceny w okolicy w czasie']] : [])];
+  let dod = {}; try { dod = JSON.parse(localStorage.getItem('am-rapdod') || '{}') || {}; } catch { }
+  const html = head('Raport', 'Dla klienta', true) + `<div class="chips" id="rdod" style="margin-bottom:12px">${DOD.map(([k, n]) => `<button type="button" class="chip ${dod[k] ? 'on' : ''}" data-v="${k}">${dod[k] ? '✓ ' : '+ '}${n}</button>`).join('')}</div>
+    <p class="tiny muted" id="rvh" style="margin:-4px 0 12px">Klient dostaje dane nieruchomości i jedną kwotę: średnią z podobnych nieruchomości w okolicy. Bez metody, źródeł i porównań. Dodatki włączasz przyciskami powyżej.</p><div id="rp"><div class="empty"><b>Przygotowuję raport…</b></div></div>
     <div class="row" style="position:sticky;bottom:calc(var(--nav) + var(--sab) + 12px)"><button class="btn" id="pdf" disabled>Udostępnij PDF</button>${e.oferta && typeof window.amDolaczRaport === 'function' ? '<button class="btn ghost" id="dolacz" disabled>Dołącz do oferty</button>' : ''}</div>`;
-  const HINT = { short: 'Jedna strona: wynik, przedział i pewność oceny. Bez tabeli porównań.', full: 'Wynik, opis metody, tabela porównań przy sprzedaży lub porównanie rynkowe przy najmie i najbliższe okolice (odległości do przystanków, szkół itp., gdy serwer ma dane).', market: 'Jak pełny, a do tego wykres cen transakcyjnych w czasie i rentowność najmu w dzielnicach.', inwest: 'Zwrot, IRR, NPV, wynik po sprzedaży i scenariusze, z danych wpisanych w kalkulatorze.', lokal: 'Odległości od budynku i liczba punktów w promieniach od 300 m do 3 km.', rent: 'Wartość i czynsz tej nieruchomości oraz rentowność brutto na tle dzielnic.', rynek: 'Trend cen, rentowność dzielnic i czas ekspozycji ofert. Bez wyniku wyceny.' };
   return [html, async v => {
     $('[data-back]', v).onclick = back; let pages = [], seq = 0, lastOpts = null, busy = false;
-    const market = () => {
-      const s = e.subj, kat = s.kat || 'mieszkanie', m2 = +s.m2 || 0, out = {};
-      if (S.pool.length && m2) {
-        const T = trendSeries(S.pool, { kat, rynek: ['mieszkanie', 'dom', 'lokal'].includes(kat) ? (s.rynek === 'pierwotny' || s.rynek === 'wtorny' ? s.rynek : '') : '', m2min: Math.round(m2 * .7), m2max: Math.round(m2 * 1.3), years: 8 });
-        if (T.ok) { out.trend = T; out.trendLabel = `${OBJ().pelna}, ${KAT[kat] ? KAT[kat].n.toLowerCase() : 'mieszkania'} o powierzchni ${Math.round(m2 * .7)}–${Math.round(m2 * 1.3)} m².`; }
-      }
-      if (kat === 'mieszkanie' && S.tx.length) { try { const Y = yieldByDistrict(allOffers(), S.tx); if (Y.ok) out.yield = Y; } catch { } }
-      return out;
+    const trend = () => {
+      const s = e.subj, kat = s.kat || 'mieszkanie', m2 = +s.m2 || 0;
+      if (!S.pool.length || !m2) return null;
+      const T = trendSeries(S.pool, { kat, rynek: ['mieszkanie', 'dom', 'lokal'].includes(kat) ? (s.rynek === 'pierwotny' || s.rynek === 'wtorny' ? s.rynek : '') : '', m2min: Math.round(m2 * .7), m2max: Math.round(m2 * 1.3), years: 8 });
+      return T.ok ? { trend: T, trendLabel: `${OBJ().pelna}, ${({ mieszkanie: 'mieszkania', dom: 'domy', dzialka: 'działki', lokal: 'lokale użytkowe', garaz: 'garaże', obiekt: 'obiekty' })[kat] || 'nieruchomości'} o powierzchni ${Math.round(m2 * .7)}–${Math.round(m2 * 1.3)} m².` } : null;
     };
     const draw = async () => {
-      const my = ++seq, b = $('#pdf', v); b.disabled = true; if (bd) bd.disabled = true; $('#rvh', v).textContent = HINT[variant];
+      const my = ++seq, b = $('#pdf', v); b.disabled = true; if (bd) bd.disabled = true;
       $('#rp', v).innerHTML = '<div class="empty"><b>Przygotowuję raport…</b></div>';
-      let okol = null, okSrc = '', okMiss = false, prom = null, okOpis = ''; if (variant !== 'short' && variant !== 'rynek' && variant !== 'inwest' && variant !== 'rent') { try { const g = await ensureGeo(e); if (g.ok) { const lay = (await loadAll({ url: OB.url(OBK_, 'osm', S.ust.rcnUrl), key: K('osm-file') })).layers; okol = okolica(g.ll, lay); prom = promienie(g.ll, lay); okOpis = opisLokalizacji(prom); okSrc = g.source === 'prg' ? `Położenie budynku: ${g.street} ${g.number}, ${g.city || 'Lublin'} (Państwowy Rejestr Granic, GUGiK).` : 'Położenie budynku wskazano ręcznie na mapie.'; } else okMiss = true; } catch { okMiss = true; } }
-      const extra = { variant, market: ['market', 'rent', 'rynek'].includes(variant) ? market() : null, okolica: okol, okolicaNote: okSrc, promienie: prom, okolicaOpis: okOpis, radii: PROMIENIE.map(promLbl) };
-      if (variant === 'rynek' && extra.market) { const X = exposure(S.offers, S.ust.zebrania || []); if (X.ok && X.days) extra.market.exp = X; }
-      if (variant === 'full' || variant === 'market') { const og = e.teczka ? ogledLast(S.teczki.find(t => t.id === e.teczka)) : null; if (og && og.w.kat) extra.ogled = { ...og.w, fl: (e.subj.kat || 'mieszkanie') === 'mieszkanie', nota: NOTA }; }
-      let brak = '';
-      if (variant === 'lokal' && !(okol && okol.length)) brak = okMiss ? 'Brak położenia budynku w rejestrze adresów. Ustal je w wyniku wyceny, w karcie Najbliższe okolice.' : 'Brak danych punktów okolicy z serwera.';
-      if (variant === 'rynek' && !extra.market.trend && !extra.market.yield) brak = 'Za mało danych RCN do raportu rynku.';
-      if (variant === 'rent') { const p = rentPair(e); extra.pair = p; if (!p) brak = 'Do tego raportu potrzebne są wycena sprzedaży i wycena najmu tej samej nieruchomości. Wykonaj obie, w odstępie do 180 dni, albo użyj pełnej analizy w teczce.'; }
-      if (variant === 'inwest') { const p = rentPair(e), I = p ? { ...S.invest, pcc: '', cena: midRange(e.subj.tryb === 'sprzedaz' ? e : { subj: { tryb: 'sprzedaz' }, res: { ok: true, total: { lo: p.wartosc, hi: p.wartosc } } }).mid, czynsz: roundTo(p.czynsz, 10) } : null, h = I ? holdCalc(I) : null; if (h && h.ok) { extra.invest = { inp: I, h, scen: scenarios(I) }; $('#rvh', v).textContent += ` Założenia z kalkulatora, sprawdź czy dotyczą tej nieruchomości: notariusz i wpisy ${fmt(+I.kosztyInne || 0)} zł, remont ${fmt(+I.remont || 0)} zł, koszty ${fmt(+I.oplaty || 0)} zł/mies.`; } else brak = 'Do tego raportu potrzebne są wycena sprzedaży i wycena najmu tej samej nieruchomości, wykonane w odstępie do 180 dni. Wykonaj obie albo użyj pełnej analizy w teczce.'; }
-      if (brak) { if (my === seq) { $('#rp', v).innerHTML = `<div class="empty"><b>Nie można przygotować tego raportu</b>${esc(brak)}</div>`; pages = []; } return; }
+      const uw = []; let okol = null, okOpis = '';
+      if (dod.okolica) { try { const g = await ensureGeo(e); if (g.ok) { const lay = (await loadAll({ url: OB.url(OBK_, 'osm', S.ust.rcnUrl), key: K('osm-file') })).layers; okol = okolica(g.ll, lay); okOpis = opisLokalizacji(promienie(g.ll, lay)); } else uw.push('Brak położenia budynku, więc raport nie ma odległości do ważnych miejsc (ustalisz je w wyniku analizy, w karcie Najbliższe okolice).'); } catch { uw.push('Brak danych o okolicy z serwera, więc raport nie ma tej części.'); } }
+      const mk = sale && dod.ceny ? trend() : null; if (sale && dod.ceny && !mk) uw.push('Za mało sprzedaży podobnych nieruchomości do wykresu cen w czasie, więc raport go nie ma.');
+      const extra = { okolica: okol, okolicaOpis: okOpis, market: mk };
       lastOpts = extra;
       try { await document.fonts.ready; pages = await buildReport(e, S.ust, extra); } catch (err) { if (my === seq) $('#rp', v).innerHTML = `<div class="empty"><b>Nie udało się zbudować raportu</b>${esc(err.message)}</div>`; return; }
       if (my !== seq) return;
-      $('#rp', v).innerHTML = pages.map(c => `<img class="report-img" alt="Strona raportu" src="${c.toDataURL('image/jpeg', .92)}">`).join('');
-      if (okMiss) $('#rvh', v).textContent += ' Brak położenia budynku, więc raport nie zawiera odległości do ważnych miejsc (uzupełnisz je w wyniku wyceny).';
-      if (variant === 'market' && !market().trend && !market().yield) $('#rvh', v).textContent += ' Brak wystarczających danych RCN do wykresów, więc raport ich nie zawiera.';
+      $('#rp', v).innerHTML = (uw.length ? `<p class="small" style="color:var(--warn);margin:0 0 10px">${uw.map(esc).join(' ')}</p>` : '') + pages.map(c => `<img class="report-img" alt="Strona raportu" src="${c.toDataURL('image/jpeg', .92)}">`).join('');
       b.disabled = false; if (bd) bd.disabled = false;
     };
-    $('#rvar', v).onclick = ev => { const bt = ev.target.closest('button[data-v]'); if (!bt || busy) return; variant = bt.dataset.v; try { localStorage.setItem('am-rapvar', variant); } catch { } $$('#rvar button', v).forEach(x => x.classList.toggle('on', x === bt)); draw(); };
+    $('#rdod', v).onclick = ev => { const bt = ev.target.closest('button[data-v]'); if (!bt || busy) return; const k = bt.dataset.v; dod[k] = !dod[k]; try { localStorage.setItem('am-rapdod', JSON.stringify(dod)); } catch { }
+      bt.classList.toggle('on', !!dod[k]); bt.textContent = (dod[k] ? '✓ ' : '+ ') + DOD.find(x => x[0] === k)[1]; draw(); };
     const b = $('#pdf', v), bd = $('#dolacz', v);
-    // PDF z numerem dokumentu; „Dołącz do oferty” oddaje go programowi, z którego otwarto wycenę
-    const zrobPdf = async (dokad) => { busy = true; b.disabled = true; if (bd) bd.disabled = true; const vr = variant, op = lastOpts; try {
+    // PDF z numerem dokumentu; „Dołącz do oferty” oddaje go programowi, z którego otwarto analizę
+    const zrobPdf = async (dokad) => { busy = true; b.disabled = true; if (bd) bd.disabled = true; const op = lastOpts; try {
       const docNo = nextDoc(), done = await buildReport(e, S.ust, { ...op, docNo, docWid: e.id || '' }), blob = makePdf(done);
-      const nm = 'Analiza-' + ({ short: 'krotka', market: 'rynek', inwest: 'inwestycyjna', lokal: 'lokalizacja', rent: 'rentownosc', rynek: 'rynek-lokalny' }[vr] || 'rynkowa') + '-' + docNo.replace(/\//g, '-') + '.pdf';
+      const nm = 'Analiza-cen-' + docNo.replace(/\//g, '-') + '.pdf';
       const r = dokad === 'oferta' ? ((await window.amDolaczRaport(blob, nm, e.oferta)) ? 'oferta' : 'cancel') : await saveFile(blob, nm);
-      if (r !== 'cancel') { S.dokumenty.unshift({ id: uid(), no: docNo, ts: Date.now(), typ: VAR.find(x => x[0] === vr)[1], wid: e.id || null, opis: subjLine(e.subj) }); save.dokumenty(); toast(r === 'oferta' ? 'Dołączono do oferty' : r === 'share' ? 'Gotowe' : 'Pobrano PDF'); }
+      if (r !== 'cancel') { S.dokumenty.unshift({ id: uid(), no: docNo, ts: Date.now(), typ: sale ? 'Analiza cen sprzedaży' : 'Analiza czynszów najmu', wid: e.id || null, opis: subjLine(e.subj) }); save.dokumenty(); toast(r === 'oferta' ? 'Dołączono do oferty' : r === 'share' ? 'Gotowe' : 'Pobrano PDF'); }
     } catch (err) { toast(dokad === 'oferta' ? (err && err.message) || 'Nie udało się dołączyć PDF' : 'Nie udało się zapisać PDF'); } finally { busy = false; b.disabled = false; if (bd) bd.disabled = false; } };
     b.onclick = () => zrobPdf('plik');
     if (bd) bd.onclick = () => zrobPdf('oferta');
@@ -564,9 +546,9 @@ function katalogHTML() {
   const k = katalog(S.pool, S.stats), rows = KAT_ORDER.filter(c => k[c].rynkowe || k[c].nierynkowe);
   if (!rows.length) return '';
   const nr = rows.reduce((s, c) => s + k[c].nierynkowe, 0);
-  return `<div class="eyebrow" style="margin:14px 0 6px">Katalog nieruchomości</div><div class="cattab"><div class="r h"><span>Kategoria</span><span>Rynkowe</span><span>Do wyceny</span><span>Z 3 lat</span></div>
+  return `<div class="eyebrow" style="margin:14px 0 6px">Katalog nieruchomości</div><div class="cattab"><div class="r h"><span>Kategoria</span><span>Rynkowe</span><span>Do analiz</span><span>Z 3 lat</span></div>
     ${rows.map(c => `<div class="r"><span>${esc(KAT[c].n)}</span><span>${fmt(k[c].rynkowe)}</span><span>${c === 'zabudowana' ? '—' : fmt(k[c].uzyteczne)}</span><span>${c === 'zabudowana' ? '—' : fmt(k[c].trzyLata)}</span></div>`).join('')}</div>
-    <p class="tiny muted" style="margin:8px 0 0">„Rynkowe”: transakcje po cenach rynkowych (wolny rynek, nowe mieszkania od dewelopera). „Do wyceny”: jedna nieruchomość w akcie, pełna własność, znana powierzchnia i sensowna cena. Pominięto ${fmt(nr)} transakcji nierynkowych (bonifikaty, przetargi, egzekucje, sprzedaż z zasobów publicznych).</p>`;
+    <p class="tiny muted" style="margin:8px 0 0">„Rynkowe”: transakcje po cenach rynkowych (wolny rynek, nowe mieszkania od dewelopera). „Do analiz”: jedna nieruchomość w akcie, pełna własność, znana powierzchnia i sensowna cena. Pominięto ${fmt(nr)} transakcji nierynkowych (bonifikaty, przetargi, egzekucje, sprzedaż z zasobów publicznych).</p>`;
 }
 
 
@@ -621,7 +603,7 @@ function zebrania() {
   const d = ts => new Date(ts).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
   return `<div class="kv"><span>Aktualne</span><b>${fmt(cnt.aktualne + cnt.nowe)}</b></div><div class="kv"><span>w tym nowe</span><b>${fmt(cnt.nowe)}</b></div><div class="kv"><span>Nieaktualne (zostają w bazie)</span><b>${fmt(cnt.nieaktualne)}</b></div><div class="kv"><span>Z linkiem do ogłoszenia</span><b>${fmt(S.offers.filter(o => o.url).length)}</b></div>
     ${(z = z.filter(x => OB.LISTA.includes(x.woj === 'malopolskie' ? 'krakow' : 'lublin'))).length ? `<div class="eyebrow" style="margin:12px 0 4px">Ostatnie zebrania</div>${z.slice(-4).reverse().map(x => `<div class="kv"><span>${d(x.ts)} · ${x.woj === 'malopolskie' ? 'Kraków i okolice' : 'Lublin'} · ${x.pelne ? 'pełny przegląd' : 'częściowe'}</span><b>${fmt(x.n)}</b></div>`).join('')}` : '<p class="tiny muted" style="margin:8px 0 0">Brak zapisanych zebrań. Pierwsze zebranie ofert oznaczy wszystkie jako aktualne.</p>'}
-    <p class="tiny muted" style="margin:8px 0 0">Oferta „nieaktualna” to taka, której nie było w ostatnim pełnym przeglądzie portalu. Zostaje w bazie i nadal pomaga w wycenie.</p>`;
+    <p class="tiny muted" style="margin:8px 0 0">Oferta „nieaktualna” to taka, której nie było w ostatnim pełnym przeglądzie portalu. Zostaje w bazie i nadal pomaga w analizach.</p>`;
 }
 S.of = { status: '', pokoje: '', metraz: '', dz: '', attrs: [], parking: '', lim: 60 };
 const PARK_F = [['', 'Dowolny'], ['wliczony', 'W cenie czynszu'], ['dodatkowo', 'Osobno płatny'], ['brak', 'Bez parkingu']];
@@ -651,15 +633,15 @@ function viewOferty() {
         const title = esc([o.ulica, o.dzielnica].filter(Boolean).join(', ') || 'Oferta najmu'), pk = parkNote(o.parking);
         const meta = `${String(o.m2).replace('.', ',')} m² · ${o.pokoje} pok.${o.pietro != null ? ' · ' + (o.pietro === 0 ? 'parter' : o.pietro + '. p.') : ''}`;
         const cz = o.czynsz ? `<div class="cz">+ czynsz adm. ${fmt(o.czynsz)} zł</div>` : '<div class="cz none">czynsz adm. nie podano</div>';
-        const badges = `${s !== 'aktualne' ? `<i class="bd ${s}">${s}</i>` : ''}${pk ? `<i class="bd park">${esc(pk)}</i>` : ''}${o.flagi && o.flagi.length ? '<i class="bd warn">podejrzana</i>' : ''}${o.wlaczone === false ? '<i class="bd warn">wyłączona z wycen</i>' : ''}`;
+        const badges = `${s !== 'aktualne' ? `<i class="bd ${s}">${s}</i>` : ''}${pk ? `<i class="bd park">${esc(pk)}</i>` : ''}${o.flagi && o.flagi.length ? '<i class="bd warn">podejrzana</i>' : ''}${o.wlaczone === false ? '<i class="bd warn">wyłączona z analiz</i>' : ''}`;
         // miniatura z portalu: tylko w monitoringu ofert, do rozpoznania ogłoszenia; nigdy w wycenach ani raportach dla klienta
         const foto = /^https:\/\//.test(o.foto || '') ? `<img class="ofoto" src="${esc(o.foto)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.f||!/;s=/.test(this.src))this.remove();else{this.dataset.f=1;this.src=this.src.replace(/;s=[^/]*$/,'')}">` : '';   // gdy miniatura z parametrem rozmiaru nie działa: pełny obraz
         const inner = `${foto}<div class="t"><b>${title}</b>${o.url ? '<span class="ext" aria-hidden="true">↗</span>' : ''}</div><div class="p">${fmt(o.cena)} zł${prevTxt(o)}</div>${cz}<div class="m">${meta}</div><div class="b">${badges}</div>`;
-        return `<div class="orow ${o.wlaczone === false ? 'dis' : ''}">${o.url ? `<a class="oin${foto ? ' zf' : ''}" href="${esc(o.url)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="oin${foto ? ' zf' : ''}">${inner}</div>`}<button type="button" class="otg ${o.wlaczone === false ? 'wyl' : ''}" data-id="${o.id}" aria-label="${o.wlaczone === false ? 'Włącz ofertę do wycen' : 'Wyłącz ofertę z wycen'}" title="${o.wlaczone === false ? 'Włącz do wycen' : 'Wyłącz z wycen'}">${o.wlaczone === false ? EYE_OFF : EYE}</button></div>`;
+        return `<div class="orow ${o.wlaczone === false ? 'dis' : ''}">${o.url ? `<a class="oin${foto ? ' zf' : ''}" href="${esc(o.url)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="oin${foto ? ' zf' : ''}">${inner}</div>`}<button type="button" class="otg ${o.wlaczone === false ? 'wyl' : ''}" data-id="${o.id}" aria-label="${o.wlaczone === false ? 'Włącz ofertę do analiz' : 'Wyłącz ofertę z analiz'}" title="${o.wlaczone === false ? 'Włącz do analiz' : 'Wyłącz z analiz'}">${o.wlaczone === false ? EYE_OFF : EYE}</button></div>`;
       };
       $('#of-list', v).innerHTML = S.offers.length ? `<div class="eyebrow">Pokazano ${fmt(shown.length)} z ${fmt(rows.length)} (w bazie ${fmt(S.offers.length)})</div>${shown.map(row).join('') || '<p class="small muted" style="margin:10px 0 0">Żadna oferta nie spełnia filtrów.</p>'}${rows.length > shown.length ? `<div class="gap"></div><button class="btn ghost" id="of-more">Pokaż więcej</button>` : ''}`
         : '<div class="empty"><b>Brak ofert</b><span>Dodaj oferty w zakładce Dane.</span></div>';
-      $$('.otg', v).forEach(b => b.onclick = () => { const o = S.offers.find(x => x.id === b.dataset.id); o.wlaczone = o.wlaczone === false; save.offers(); toast(o.wlaczone ? 'Oferta wróciła do wycen' : 'Oferta wyłączona z wycen'); draw(); });
+      $$('.otg', v).forEach(b => b.onclick = () => { const o = S.offers.find(x => x.id === b.dataset.id); o.wlaczone = o.wlaczone === false; save.offers(); toast(o.wlaczone ? 'Oferta wróciła do analiz' : 'Oferta wyłączona z analiz'); draw(); });
       const more = $('#of-more', v); if (more) more.onclick = () => { f.lim += 60; draw(); };
     };
     $$('[data-of]', v).forEach(g => $$('button', g).forEach(b => b.onclick = () => { f[g.dataset.of] = b.dataset.v; f.lim = 60; $$('button', g).forEach(x => x.classList.toggle('on', x === b)); draw(); }));
@@ -674,21 +656,21 @@ function viewDane() {
   const n = S.offers.length, fl = S.offers.filter(o => o.flagi && o.flagi.length).length, off = S.offers.filter(o => o.wlaczone === false).length;
   const meta = S.rcn?.meta;
   const html = head('Dane', 'Źródła i import') + safeBanner() + `
-  <div class="card"><div class="eyebrow">Oferty najmu</div><div class="kv"><span>W bazie</span><b>${fmt(n)}</b></div>${S.katy.length ? `<div class="kv"><span>Najem domów, lokali, hal, garaży</span><b>${fmt(S.katy.length)}</b></div>` : ''}${S.sprz.length ? `<div class="kv"><span>Oferty sprzedaży (osobno, poza wycenami najmu)</span><b>${fmt(S.sprz.length)}</b></div>` : ''}${S.poza.length && OB.WYBOR ? `<div class="kv"><span>${OBK_ === 'lublin' ? 'Spoza Lublina' : 'Spoza obszaru ' + OBJ().pelna} (czekają, poza wycenami)</span><b>${fmt(S.poza.length)}</b></div>` : ''}<div class="kv"><span>Podejrzane (pominięte)</span><b>${fl}</b></div><div class="kv"><span>Wyłączone ręcznie</span><b>${off}</b></div>
+  <div class="card"><div class="eyebrow">Oferty najmu</div><div class="kv"><span>W bazie</span><b>${fmt(n)}</b></div>${S.katy.length ? `<div class="kv"><span>Najem domów, lokali, hal, garaży</span><b>${fmt(S.katy.length)}</b></div>` : ''}${S.sprz.length ? `<div class="kv"><span>Oferty sprzedaży (osobno, poza analizami najmu)</span><b>${fmt(S.sprz.length)}</b></div>` : ''}${S.poza.length && OB.WYBOR ? `<div class="kv"><span>${OBK_ === 'lublin' ? 'Spoza Lublina' : 'Spoza obszaru ' + OBJ().pelna} (czekają, poza analizami)</span><b>${fmt(S.poza.length)}</b></div>` : ''}<div class="kv"><span>Podejrzane (pominięte)</span><b>${fl}</b></div><div class="kv"><span>Wyłączone ręcznie</span><b>${off}</b></div>
     <div class="gap"></div><button class="btn" data-act="pdf">Wgraj PDF z ofertami</button><div class="gap"></div><button class="btn ghost" data-act="paste">Wklej tekst ofert</button>
     <input type="file" id="fpdf" accept="application/pdf" multiple hidden>
     <p class="tiny muted" style="margin:10px 0 0">W Safari: lista ofert → Udostępnij → Drukuj → pinch na podglądzie → Zapisz do Plików. Plik wgrywasz tutaj. Odczyt dzieje się na tym urządzeniu, bez internetu i bez AI.</p></div>
   <div class="card" id="zbcard"><div class="eyebrow">Zbieranie ofert przez serwer</div><div id="zbbody"><p class="small muted" style="margin:0">Sprawdzam…</p></div></div>
   <div class="card"><div class="eyebrow">Cechy ofert (z filtrów portalu)</div>${attrCard()}</div>
-  <div class="card"><div class="eyebrow">Własne umowy najmu</div><p class="small muted" style="margin:0 0 10px">Prawdziwe umowy Twojego biura lub najmy, które znasz z pierwszej ręki. Mają największą wagę w wycenie i pozwalają zmierzyć standard, meble i budynek, których nie ma w ogłoszeniach.</p>
+  <div class="card"><div class="eyebrow">Własne umowy najmu</div><p class="small muted" style="margin:0 0 10px">Prawdziwe umowy Twojego biura lub najmy, które znasz z pierwszej ręki. Mają największą wagę w analizie i pozwalają zmierzyć standard, meble i budynek, których nie ma w ogłoszeniach.</p>
     ${(S.wlasne || []).map(w => `<button class="off" data-own="${w.id}"><div><b>${esc([w.ulica, w.dzielnica].filter(Boolean).join(', ') || 'Najem')}</b></div><div class="p">${fmt(w.cena)} zł</div><div class="m">${w.m2} m² · ${w.pokoje} pok.${w.rok ? ' · rok ' + w.rok : ''}${w.standard ? ' · ' + ({ remont: 'do remontu', dobry: 'dobry', wysoki: 'wysoki' })[w.standard] : ''}${w.meble === 'tak' ? ' · meble' : ''}</div><div class="m" style="text-align:right">${fmt(w.cena / w.m2)} zł/m²</div></button>`).join('')}
     <div class="gap"></div><button class="btn" data-act="own">Dodaj umowę najmu</button>
-    ${(S.wlasne || []).length ? '<div class="gap"></div><button class="btn ghost" data-act="ownchk">Sprawdź, jak wycena trafia w moje umowy</button><div id="ownchk" style="margin-top:10px"></div>' : ''}</div>
+    ${(S.wlasne || []).length ? '<div class="gap"></div><button class="btn ghost" data-act="ownchk">Sprawdź, jak analiza trafia w moje umowy</button><div id="ownchk" style="margin-top:10px"></div>' : ''}</div>
   <div class="card"><div class="eyebrow">Transakcje (RCN)</div>${meta ? `<div class="kv"><span>Lokale (mieszkania, użytkowe, garaże): rekordów</span><b>${fmt(S.tx.length)}</b></div><div class="kv"><span>Domy, obiekty i grunty: transakcji</span><b>${fmt(S.inne.length)}</b></div><div class="kv"><span>Pobrano</span><b>${esc(meta.pobrano || '—')}</b></div><div class="kv"><span>Bez współrzędnych</span><b>${fmt((meta.bez_wspolrzednych ?? 0) + (S.rcnInne?.meta?.bez_wspolrzednych ?? 0))}</b></div>${katalogHTML()}${S.rcnInne ? '' : '<p class="tiny muted" style="margin:10px 0 0">Brak pliku z domami, obiektami i gruntami. Serwer przygotuje go przy najbliższym odświeżeniu; potem użyj „Sprawdź nowe dane teraz”.</p>'}` : '<p class="muted small" style="margin:0 0 10px">Brak danych. Wygeneruj plik skryptem na serwerze (tools/rcn_export.py) i wgraj poniżej.</p>'}
     ${S.ust.rcnUrl ? '<div class="gap"></div><button class="btn ghost" data-act="rcncheck">Sprawdź nowe dane teraz</button><p class="tiny muted" style="margin:8px 0 0">Aplikacja sama sprawdza nowe dane przy każdym otwarciu (serwer odświeża je codziennie w nocy) i pobiera je na wszystkie urządzenia.</p>' : ''}<div class="gap"></div><label class="field"><span>Adres pliku z serwera</span><input class="in" id="rurl" value="${esc(S.ust.rcnUrl)}" placeholder="https://…/rcn_lublin.json"></label>
     <button class="btn" data-act="rcnurl">Pobierz z serwera</button><div class="gap"></div><button class="btn ghost" data-act="rcnfile">Wczytaj plik JSON</button><input type="file" id="frcn" accept=".json,application/json" hidden></div>
   <div class="card"><div class="eyebrow">Oferty w bazie</div>${zebrania()}<div class="gap"></div><a class="btn ghost" href="#/oferty" style="display:block;text-align:center;text-decoration:none">Pokaż listę ofert (${fmt(n)})</a></div>
-  <div class="card"><div class="eyebrow">Kopia zapasowa</div><p class="small muted" style="margin-top:0">Oferty, historia wycen i pamięć lat budowy (bez danych RCN).</p><div class="row"><button class="btn ghost" data-act="exp">Zapisz kopię</button><button class="btn ghost" data-act="imp">Przywróć</button></div><input type="file" id="fbak" accept=".json,application/json" hidden>
+  <div class="card"><div class="eyebrow">Kopia zapasowa</div><p class="small muted" style="margin-top:0">Oferty, historia analiz i pamięć lat budowy (bez danych RCN).</p><div class="row"><button class="btn ghost" data-act="exp">Zapisz kopię</button><button class="btn ghost" data-act="imp">Przywróć</button></div><input type="file" id="fbak" accept=".json,application/json" hidden>
     <div class="gap"></div><button class="btn danger" data-act="clear">Usuń wszystkie oferty</button></div>`;
   return [html, v => {
     const pdfIn = $('#fpdf', v);
@@ -784,7 +766,7 @@ const importFilter = new Set();
 function confirmImport(found, srcNote) {
   const { neu, dup, flagged } = offerSummary(found);
   importFilter.clear();
-  openSheet(`<h3>Wynik odczytu</h3><p class="small muted">${esc(srcNote)}</p><div class="kv"><span>Odczytano ofert</span><b>${found.length}</b></div><div class="kv"><span>Nowych do dodania</span><b>${neu.length}</b></div><div class="kv"><span>Już w bazie (zostaną odświeżone) / powtórzone</span><b>${dup}</b></div><div class="kv"><span>Podejrzane (zostaną pominięte w wycenach)</span><b>${flagged}</b></div>
+  openSheet(`<h3>Wynik odczytu</h3><p class="small muted">${esc(srcNote)}</p><div class="kv"><span>Odczytano ofert</span><b>${found.length}</b></div><div class="kv"><span>Nowych do dodania</span><b>${neu.length}</b></div><div class="kv"><span>Już w bazie (zostaną odświeżone) / powtórzone</span><b>${dup}</b></div><div class="kv"><span>Podejrzane (zostaną pominięte w analizach)</span><b>${flagged}</b></div>
     <div class="field"><span>Czy ta lista była wyszukana z filtrem? (jeśli tak, zaznacz)</span><div class="chips" id="flt">${ATTRS.map(([k, n]) => `<button type="button" class="chip" data-v="${k}">${n}</button>`).join('')}</div></div>
     <label class="chk" style="display:flex;gap:10px;align-items:flex-start;margin:10px 0"><input type="checkbox" id="full"><span class="small">To pełny przegląd: wszystkie oferty najmu z portalu, bez filtra. Oferty z bazy, których tu nie ma, dostaną status „nieaktualne”.</span></label>
     <p class="tiny muted">Przy filtrze wszystkie oferty z tej listy dostają zaznaczoną cechę, a oferty z bazy z tego samego zebrania, których na liście nie ma, dostają jej brak. Dzięki temu aplikacja może zmierzyć, ile ta cecha jest warta.</p>
@@ -838,8 +820,8 @@ function ownImpactHTML() {
   const rows = (S.wlasne || []).map(w => ({ w, c: ownCheck(w, w.id) })).filter(x => x.c);
   if (rows.length < 1) return '<p class="small muted" style="margin:0">Za mało danych do sprawdzenia (potrzebne co najmniej 20 ofert w bazie i jedna umowa).</p>';
   const ab = rows.map(x => Math.abs(x.c.dev)).sort((a, b) => a - b), medAbs = ab[Math.floor(ab.length / 2)], inR = rows.filter(x => x.c.inR).length, bias = rows.reduce((a, x) => a + x.c.dev, 0) / rows.length;
-  return `<div class="kv"><span>Umów sprawdzonych</span><b>${rows.length}</b></div><div class="kv"><span>W przedziale wyceny</span><b>${inR} z ${rows.length}</b></div><div class="kv"><span>Typowa różnica (mediana)</span><b>${(medAbs * 100).toFixed(0)}%</b></div><div class="kv"><span>Średnio względem ofert</span><b>${devTxt({ dev: bias })}</b></div>
-    <p class="tiny muted" style="margin:8px 0 0">Dla każdej umowy aplikacja wycenia to samo mieszkanie, NIE znając tej umowy, i porównuje z prawdziwym czynszem. ${bias < -0.04 ? 'Umowy wychodzą niżej niż oferty: ceny ofertowe są zawyżone względem faktycznych najmów.' : bias > 0.04 ? 'Umowy wychodzą wyżej niż oferty: aplikacja może zaniżać ten segment.' : 'Oferty i umowy są zgodne.'} ${rows.length < 8 ? 'Przy małej liczbie umów to tylko wskazówka.' : ''}</p>
+  return `<div class="kv"><span>Umów sprawdzonych</span><b>${rows.length}</b></div><div class="kv"><span>W przedziale analizy</span><b>${inR} z ${rows.length}</b></div><div class="kv"><span>Typowa różnica (mediana)</span><b>${(medAbs * 100).toFixed(0)}%</b></div><div class="kv"><span>Średnio względem ofert</span><b>${devTxt({ dev: bias })}</b></div>
+    <p class="tiny muted" style="margin:8px 0 0">Dla każdej umowy aplikacja liczy to samo mieszkanie, NIE znając tej umowy, i porównuje z prawdziwym czynszem. ${bias < -0.04 ? 'Umowy wychodzą niżej niż oferty: ceny ofertowe są zawyżone względem faktycznych najmów.' : bias > 0.04 ? 'Umowy wychodzą wyżej niż oferty: aplikacja może zaniżać ten segment.' : 'Oferty i umowy są zgodne.'} ${rows.length < 8 ? 'Przy małej liczbie umów to tylko wskazówka.' : ''}</p>
     ${rows.map(x => `<div class="kv"><span>${esc([x.w.ulica, x.w.dzielnica].filter(Boolean).join(', ') || 'Najem')} · ${x.w.m2} m²</span><b>${fmt(x.w.cena)} zł <small style="color:${x.c.inR ? 'var(--ok)' : 'var(--warn)'}">${devTxt(x.c)}</small></b></div>`).join('')}`;
 }
 function ownSheet(id) {
@@ -863,7 +845,7 @@ function ownSheet(id) {
       const m2 = num('#o-m2'), cena = num('#o-ce'), pk = num('#o-pk'), box = $('#o-live', p); if (d.kat !== 'mieszkanie') { box.textContent = m2 >= 5 && cena >= 100 ? 'Umowa trafi do bazy tej kategorii. Porównanie z modelem jest tylko dla mieszkań.' : ''; return; } if (!(m2 >= 10 && cena >= 200 && pk >= 1)) { box.textContent = ''; return; }
       let dz = $('#o-dz', p).value.trim(); const ul = $('#o-ul', p).value.trim(); if (!dz && ul) { const inf = inferDistrict(allOffers(), S.tx, ul); if (inf) dz = inf.name; }
       const c = ownCheck({ ulica: ul, dzielnica: dz, m2, pokoje: Math.round(pk), pietro: num('#o-pi'), rok: num('#o-rok'), standard: d.standard, meble: d.meble, cena }, w?.id);
-      box.innerHTML = c ? `Bez tej umowy aplikacja wyceniłaby to mieszkanie na <b>${fmt(roundTo(c.r.total.lo, 10))}–${fmt(roundTo(c.r.total.hi, 10))} zł</b>. Twoja umowa: <b>${fmt(cena)} zł</b> (${devTxt(c)} od środka) ${c.inR ? '<span class="badge g">w przedziale</span>' : '<span class="badge">poza przedziałem</span>'}` : 'Za mało ofert w bazie, by porównać.';
+      box.innerHTML = c ? `Bez tej umowy aplikacja policzyłaby to mieszkanie na <b>${fmt(roundTo(c.r.total.lo, 10))}–${fmt(roundTo(c.r.total.hi, 10))} zł</b>. Twoja umowa: <b>${fmt(cena)} zł</b> (${devTxt(c)} od środka) ${c.inR ? '<span class="badge g">w przedziale</span>' : '<span class="badge">poza przedziałem</span>'}` : 'Za mało ofert w bazie, by porównać.';
     };
     let lt = null; $$('input', p).forEach(i => i.addEventListener('input', () => { clearTimeout(lt); lt = setTimeout(live, 600); })); $$('[data-oc] button', p).forEach(b => b.addEventListener('click', () => { clearTimeout(lt); lt = setTimeout(live, 300); })); if (w) setTimeout(live, 200);
     const saveOwn = again => {
@@ -902,7 +884,7 @@ function reminders() {
     if (t.status === 'zamkniete' || t.status === 'utracone') continue;
     for (const z of t.zadania || []) if (!z.done) out.push({ tid: t.id, zid: z.id, kind: 'zadanie', txt: z.txt, due: z.due || '', over: !!z.due && z.due < t0, hot: !!z.due && z.due <= t0 });
     if (t.koniecUmowy) { const d = dayDiff(t.koniecUmowy, t0); if (d <= 90) out.push({ tid: t.id, kind: 'umowa', txt: d < 0 ? `Umowa najmu skończyła się ${-d} dni temu` : d === 0 ? 'Umowa najmu kończy się dziś' : `Umowa najmu kończy się za ${d} dni`, due: t.koniecUmowy, over: d < 0, hot: d <= 30 }); }
-    const ws = tWyceny(t.id); if (ws.length) { const age = Math.floor((Date.now() - (ws[ws.length - 1].ts || 0)) / 864e5); if (age >= 180) out.push({ tid: t.id, kind: 'wycena', txt: `Ostatnia wycena ma ${Math.round(age / 30)} mies.: odśwież`, due: '', over: false, hot: false }); }
+    const ws = tWyceny(t.id); if (ws.length) { const age = Math.floor((Date.now() - (ws[ws.length - 1].ts || 0)) / 864e5); if (age >= 180) out.push({ tid: t.id, kind: 'wycena', txt: `Ostatnia analiza ma ${Math.round(age / 30)} mies.: odśwież`, due: '', over: false, hot: false }); }
   }
   return out.sort((x, y) => (y.over - x.over) || ((x.due || '9999') < (y.due || '9999') ? -1 : 1));
 }
@@ -916,7 +898,7 @@ function newTeczka(subj, extra = {}) {
   S.teczki.unshift(t); save.teczki(); return t;
 }
 function viewHistoria() {
-  const tab = S.histTab, SEG = [['wyceny', 'Wyceny'], ['teczki', 'Teczki'], ['zadania', 'Zadania' + (remindN() ? ' (' + remindN() + ')' : '')]];
+  const tab = S.histTab, SEG = [['wyceny', 'Analizy'], ['teczki', 'Teczki'], ['zadania', 'Zadania' + (remindN() ? ' (' + remindN() + ')' : '')]];
   const seg = `<div class="seg" data-n="3" data-v="${Math.max(0, SEG.findIndex(x => x[0] === tab))}"><i></i>${SEG.map(([k, n]) => `<button data-ht="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   let body = '';
   if (tab === 'wyceny') {
@@ -925,20 +907,20 @@ function viewHistoria() {
       let chk = ''; if (e.real && r.ok) { const inR = e.real >= r.total.lo && e.real <= r.total.hi, dv = (e.real - r.total.mid) / r.total.mid * 100; chk = `<span class="badge ${inR ? 'g' : ''}">${inR ? 'w przedziale' : (dv > 0 ? '+' : '') + dv.toFixed(0) + '% od mediany'}</span>`; }
       const tc = e.teczka ? S.teczki.find(t => t.id === e.teczka) : null;
       return `<a class="card" href="#/wynik/h/${e.id}" style="display:block;text-decoration:none;color:inherit"><div class="eyebrow">${sale ? 'Sprzedaż' : 'Najem'} · ${new Date(e.ts).toLocaleDateString('pl-PL')}${r.ok ? ' · pewność ' + LV[r.confidence.level].toLowerCase() : ''}</div><h3>${esc(rng)}</h3><div class="muted small">${esc(subjLine(s))}</div>${chk || tc ? `<div style="margin-top:8px">${chk}${tc ? `<span class="badge">teczka: ${esc(tName(tc))}</span>` : ''}</div>` : ''}</a>`; });
-    body = items.length ? items.join('') + '<button class="btn danger" data-act="clr">Wyczyść historię</button>' : '<div class="empty"><b>Pusto</b>Zapisane wyceny pojawią się tutaj. Po zamknięciu transakcji wpisz cenę rzeczywistą, a zobaczysz, jak trafiał szacunek.</div>';
+    body = items.length ? items.join('') + '<button class="btn danger" data-act="clr">Wyczyść historię</button>' : '<div class="empty"><b>Pusto</b>Zapisane analizy pojawią się tutaj. Po zamknięciu transakcji wpisz cenę rzeczywistą, a zobaczysz, jak trafiał wynik.</div>';
   } else if (tab === 'zadania') {
     const rs = reminders(), t0 = todayStr();
-    body = rs.length ? `<div class="card">${rs.map(r => { const t = S.teczki.find(x => x.id === r.tid); return `<a class="off" href="#/teczka/${r.tid}" style="text-decoration:none;color:inherit"><div><b>${esc(r.txt)}</b></div><div class="p" style="color:${r.over ? 'var(--bad)' : r.hot ? 'var(--warn)' : 'var(--gold-l)'};font-size:13px">${r.due ? (r.over ? 'po terminie · ' : r.due === t0 ? 'dziś · ' : '') + new Date(r.due).toLocaleDateString('pl-PL') : ''}</div><div class="m">${esc(tName(t))}${t && t.status ? ' · ' + esc(tStatName(t.status)) : ''}</div></a>`; }).join('')}</div>` : '<div class="empty"><b>Brak zadań</b>Dodaj zadania w teczce nieruchomości. Tu zobaczysz też zbliżający się koniec umów najmu i wyceny, które warto odświeżyć.</div>';
+    body = rs.length ? `<div class="card">${rs.map(r => { const t = S.teczki.find(x => x.id === r.tid); return `<a class="off" href="#/teczka/${r.tid}" style="text-decoration:none;color:inherit"><div><b>${esc(r.txt)}</b></div><div class="p" style="color:${r.over ? 'var(--bad)' : r.hot ? 'var(--warn)' : 'var(--gold-l)'};font-size:13px">${r.due ? (r.over ? 'po terminie · ' : r.due === t0 ? 'dziś · ' : '') + new Date(r.due).toLocaleDateString('pl-PL') : ''}</div><div class="m">${esc(tName(t))}${t && t.status ? ' · ' + esc(tStatName(t.status)) : ''}</div></a>`; }).join('')}</div>` : '<div class="empty"><b>Brak zadań</b>Dodaj zadania w teczce nieruchomości. Tu zobaczysz też zbliżający się koniec umów najmu i analizy, które warto odświeżyć.</div>';
   } else {
     const items = S.teczki.map(t => { const w = tWyceny(t.id), last = w.length ? midRange(w[w.length - 1]) : null, fo = (S.foto[t.id] || []).length;
       return `<a class="card" href="#/teczka/${t.id}" style="display:block;text-decoration:none;color:inherit"><div class="eyebrow">${t.kat && KAT[t.kat] ? KAT[t.kat].n : 'Nieruchomość'}${t.dzielnica ? ' · ' + esc(t.dzielnica) : ''}</div><h3>${esc(tName(t))}</h3><div class="muted small">${[t.m2 ? String(t.m2).replace('.', ',') + ' m²' : '', t.klient ? esc(t.klient) : ''].filter(Boolean).join(' · ') || '&nbsp;'}</div>
-        <div style="margin-top:8px">${t.status ? `<span class="badge g">${esc(tStatName(t.status))}</span>` : ''}<span class="badge">${w.length} ${w.length === 1 ? 'wycena' : 'wycen'}</span>${last ? `<span class="badge g">ostatnia: ${fmt(last.mid)} zł${w[w.length - 1].subj.tryb === 'najem' ? '/mies.' : ''}</span>` : ''}${fo ? `<span class="badge">${fo} zdjęć</span>` : ''}</div></a>`; });
-    body = (items.length ? items.join('') : '<div class="empty"><b>Brak teczek</b>Teczka zbiera w jednym miejscu wyceny jednej nieruchomości, notatki i zdjęcia oraz pokazuje, jak zmieniała się jej wartość.</div>') + '<button class="btn" data-act="newt">Nowa teczka</button>';
+        <div style="margin-top:8px">${t.status ? `<span class="badge g">${esc(tStatName(t.status))}</span>` : ''}<span class="badge">${w.length} ${w.length === 1 ? 'analiza' : w.length < 5 ? 'analizy' : 'analiz'}</span>${last ? `<span class="badge g">ostatnia: ${fmt(last.mid)} zł${w[w.length - 1].subj.tryb === 'najem' ? '/mies.' : ''}</span>` : ''}${fo ? `<span class="badge">${fo} zdjęć</span>` : ''}</div></a>`; });
+    body = (items.length ? items.join('') : '<div class="empty"><b>Brak teczek</b>Teczka zbiera w jednym miejscu analizy jednej nieruchomości, notatki i zdjęcia oraz pokazuje, jak zmieniała się jej wartość.</div>') + '<button class="btn" data-act="newt">Nowa teczka</button>';
   }
-  const html = head('Teczki i historia', tab === 'wyceny' ? 'Zapisane wyceny' : tab === 'teczki' ? 'Teczki nieruchomości' : 'Zadania i przypomnienia') + seg + body;
+  const html = head('Teczki i historia', tab === 'wyceny' ? 'Zapisane analizy' : tab === 'teczki' ? 'Teczki nieruchomości' : 'Zadania i przypomnienia') + seg + body;
   return [html, v => {
     $$('[data-ht]', v).forEach(b => b.onclick = () => { S.histTab = b.dataset.ht; render(); });
-    const c = $('[data-act="clr"]', v); if (c) c.onclick = () => { if (confirm('Usunąć całą historię wycen?')) { S.wyceny = []; save.wyceny(); render(); } };
+    const c = $('[data-act="clr"]', v); if (c) c.onclick = () => { if (confirm('Usunąć całą historię analiz?')) { S.wyceny = []; save.wyceny(); render(); } };
     const n = $('[data-act="newt"]', v); if (n) n.onclick = () => { const t = newTeczka(null); go('#/teczka/' + t.id); };
   }];
 }
@@ -970,7 +952,7 @@ function viewTeczka(id) {
     <div id="tzad"></div><div class="grid2" style="margin-top:8px"><input class="in" id="tz-txt" placeholder="Nowe zadanie, np. oddzwonić"><input class="in" id="tz-due" type="date"></div><div class="gap"></div><button class="btn ghost" id="tz-add">Dodaj zadanie</button></div>
   <div class="card"><div class="eyebrow">Wartość w czasie</div><div id="tchart"></div></div>
   <div id="tdiff"></div>
-  <div class="card"><div class="eyebrow">Wyceny w teczce (${ws.length})</div>${wl || '<p class="small muted" style="margin:0">Brak. Zapisz wycenę do historii, a w jej wyniku wybierz „Dodaj do teczki”, albo wyceń tę nieruchomość stąd.</p>'}
+  <div class="card"><div class="eyebrow">Analizy w teczce (${ws.length})</div>${wl || '<p class="small muted" style="margin:0">Brak. Zapisz analizę do historii, a w jej wyniku wybierz „Dodaj do teczki”, albo wyceń tę nieruchomość stąd.</p>'}
     <div class="gap"></div><div class="row"><button class="btn" data-act="w-sale">Wyceń sprzedaż</button><button class="btn ghost" data-act="w-rent">Wyceń najem</button></div></div>
   <div class="card"><div class="eyebrow">Zdjęcia</div><div class="photos">${fotos.map((u, i) => `<button class="ph" data-ph="${i}" aria-label="Zdjęcie ${i + 1}"><img src="${u}" alt=""></button>`).join('')}</div>
     <div class="gap"></div><button class="btn ghost" data-act="addph">Dodaj zdjęcie</button><input type="file" id="tph" accept="image/*" multiple hidden>
@@ -992,8 +974,8 @@ function viewTeczka(id) {
     const drawChart = () => {
       const pts = ws.filter(e => e.subj.tryb === mode && midRange(e)).map(e => { const m = midRange(e); return { t: e.ts, label: new Date(e.ts).toLocaleDateString('pl-PL'), med: m.mid, p25: m.lo, p75: m.hi, n: null }; }), box = $('#tchart', v);
       const sw = hasBoth ? `<div class="chips" style="margin-bottom:8px">${[['sprzedaz', 'Sprzedaż'], ['najem', 'Najem']].map(([k, n]) => `<button type="button" class="chip ${mode === k ? 'on' : ''}" data-tm="${k}">${n}</button>`).join('')}</div>` : '';
-      if (pts.length < 2) { box.innerHTML = sw + `<p class="small muted" style="margin:0">${pts.length ? 'Jedna wycena: ' + fmt(pts[0].med) + ' zł (' + fmt(pts[0].p25) + '–' + fmt(pts[0].p75) + '). ' : ''}Wykres pojawi się po drugiej wycenie tej nieruchomości (np. za kilka miesięcy).</p>`; }
-      else box.innerHTML = sw + lineChart(pts, { unit: 'zł', label: 'Wartość nieruchomości w czasie', medLabel: 'środek przedziału', bandLabel: 'przedział' }) + '<p class="tiny muted" style="margin:8px 0 0">Środek przedziału z kolejnych wycen; pasmo to przedział z wyceny. Różnice mogą wynikać ze zmiany rynku, ale też z nowszych danych i poprawek metody.</p>';
+      if (pts.length < 2) { box.innerHTML = sw + `<p class="small muted" style="margin:0">${pts.length ? 'Jedna analiza: ' + fmt(pts[0].med) + ' zł (' + fmt(pts[0].p25) + '–' + fmt(pts[0].p75) + '). ' : ''}Wykres pojawi się po drugiej analizie tej nieruchomości (np. za kilka miesięcy).</p>`; }
+      else box.innerHTML = sw + lineChart(pts, { unit: 'zł', label: 'Wartość nieruchomości w czasie', medLabel: 'środek przedziału', bandLabel: 'przedział' }) + '<p class="tiny muted" style="margin:8px 0 0">Wynik kolejnych analiz; pasmo to przedział z analizy. Różnice mogą wynikać ze zmiany rynku, ale też z nowszych danych i poprawek metody.</p>';
       $$('[data-tm]', box).forEach(b => b.onclick = () => { mode = b.dataset.tm; drawDiff.a = drawDiff.b = null; drawChart(); drawDiff(); }); bindCharts(box);
     };
     drawChart();
@@ -1002,8 +984,8 @@ function viewTeczka(id) {
       const lbl = e => new Date(e.ts).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' · ' + fmt(midRange(e).mid) + ' zł', opt = (sel) => pool.map(e => `<option value="${e.id}" ${e.id === sel ? 'selected' : ''}>${esc(lbl(e))}</option>`).join('');
       let ida = drawDiff.a && pool.some(e => e.id === drawDiff.a) ? drawDiff.a : pool[pool.length - 2].id, idb = drawDiff.b && pool.some(e => e.id === drawDiff.b) ? drawDiff.b : pool[pool.length - 1].id;
       const ea = pool.find(e => e.id === ida), eb = pool.find(e => e.id === idb), [A, B] = (ea.ts || 0) <= (eb.ts || 0) ? [ea, eb] : [eb, ea], d = diffWyceny(A, B), st = mode === 'sprzedaz' ? 1000 : 10;
-      box.innerHTML = `<div class="card"><div class="eyebrow">Porównanie wycen (${mode === 'sprzedaz' ? 'sprzedaż' : 'najem'})</div><div class="grid2"><label class="field"><span>Wycena</span><select class="in" id="dfa">${opt(ida)}</select></label><label class="field"><span>Porównaj z</span><select class="in" id="dfb">${opt(idb)}</select></label></div>
-        ${A === B ? '<p class="small muted" style="margin:0">Wybierz dwie różne wyceny.</p>' : `<div class="kv"><span>Zmiana wartości</span><b style="color:${d.delta > 0 ? 'var(--ok)' : d.delta < 0 ? 'var(--bad)' : 'inherit'}">${d.delta >= 0 ? '+' : '−'}${fmt(Math.abs(roundTo(d.delta, st)))} zł (${d.pct >= 0 ? '+' : '−'}${Math.abs(d.pct).toFixed(1).replace('.', ',')}%)</b></div><div class="kv"><span>Było i jest</span><b>${fmt(roundTo(d.ma, st))} → ${fmt(roundTo(d.mb, st))} zł</b></div><div class="kv"><span>Przedział teraz</span><b>${fmt(roundTo(d.lo[1], st))} – ${fmt(roundTo(d.hi[1], st))} zł</b></div><div class="kv"><span>Porównań</span><b>${d.na} → ${d.nb}</b></div><div class="kv"><span>Pewność</span><b>${d.conf[0]} → ${d.conf[1]}</b></div><div class="kv"><span>Odstęp</span><b>${d.dni} dni</b></div><div class="eyebrow" style="margin-top:12px">Co się zmieniło</div><ul class="clean">${d.powody.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`}</div>`;
+      box.innerHTML = `<div class="card"><div class="eyebrow">Porównanie analiz (${mode === 'sprzedaz' ? 'sprzedaż' : 'najem'})</div><div class="grid2"><label class="field"><span>Analiza</span><select class="in" id="dfa">${opt(ida)}</select></label><label class="field"><span>Porównaj z</span><select class="in" id="dfb">${opt(idb)}</select></label></div>
+        ${A === B ? '<p class="small muted" style="margin:0">Wybierz dwie różne analizy.</p>' : `<div class="kv"><span>Zmiana wartości</span><b style="color:${d.delta > 0 ? 'var(--ok)' : d.delta < 0 ? 'var(--bad)' : 'inherit'}">${d.delta >= 0 ? '+' : '−'}${fmt(Math.abs(roundTo(d.delta, st)))} zł (${d.pct >= 0 ? '+' : '−'}${Math.abs(d.pct).toFixed(1).replace('.', ',')}%)</b></div><div class="kv"><span>Było i jest</span><b>${fmt(roundTo(d.ma, st))} → ${fmt(roundTo(d.mb, st))} zł</b></div><div class="kv"><span>Przedział teraz</span><b>${fmt(roundTo(d.lo[1], st))} – ${fmt(roundTo(d.hi[1], st))} zł</b></div><div class="kv"><span>Porównań</span><b>${d.na} → ${d.nb}</b></div><div class="kv"><span>Pewność</span><b>${d.conf[0]} → ${d.conf[1]}</b></div><div class="kv"><span>Odstęp</span><b>${d.dni} dni</b></div><div class="eyebrow" style="margin-top:12px">Co się zmieniło</div><ul class="clean">${d.powody.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`}</div>`;
       $('#dfa', box).onchange = ev => { drawDiff.a = ev.target.value; drawDiff.b = idb; drawDiff(); }; $('#dfb', box).onchange = ev => { drawDiff.b = ev.target.value; drawDiff.a = ida; drawDiff(); };
     };
     drawDiff();
@@ -1014,7 +996,7 @@ function viewTeczka(id) {
     const tph = $('#tph', v); $('[data-act="addph"]', v).onclick = () => tph.click();
     tph.onchange = async () => { const list = (S.foto[id] || []).slice(); for (const f of [...tph.files]) { if (list.length >= 12) { toast('Najwyżej 12 zdjęć w teczce'); break; } try { list.push(await resizePhoto(f)); } catch { toast('Nie udało się wczytać zdjęcia'); } } S.foto[id] = list; await store.set('foto', S.foto); render(); };
     $$('[data-ph]', v).forEach(b => b.onclick = () => { const i = +b.dataset.ph; openSheet(`<img src="${fotos[i]}" alt="" style="width:100%;border-radius:14px"><div class="gap"></div><button class="btn danger" id="phdel">Usuń zdjęcie</button>`, p => { $('#phdel', p).onclick = async () => { S.foto[id] = fotos.filter((_, j) => j !== i); await store.set('foto', S.foto); closeSheet(); render(); }; }); });
-    $('[data-act="delt"]', v).onclick = async () => { if (!confirm('Usunąć teczkę? Wyceny zostaną w historii, zdjęcia zostaną skasowane.')) return; S.wyceny.forEach(e => { if (e.teczka === id) delete e.teczka; }); save.wyceny(); S.teczki = S.teczki.filter(x => x.id !== id); save.teczki(); delete S.foto[id]; await store.set('foto', S.foto); go('#/historia'); };
+    $('[data-act="delt"]', v).onclick = async () => { if (!confirm('Usunąć teczkę? Analizy zostaną w historii, zdjęcia zostaną skasowane.')) return; S.wyceny.forEach(e => { if (e.teczka === id) delete e.teczka; }); save.wyceny(); S.teczki = S.teczki.filter(x => x.id !== id); save.teczki(); delete S.foto[id]; await store.set('foto', S.foto); go('#/historia'); };
   }];
 }
 /* ---------- KARTA OGLĘDZIN ---------- */
@@ -1025,7 +1007,7 @@ const ogledLista = t => { const l = (t.ogledziny || []).filter(o => o.done && o.
 function ogledKarta(e) {
   const t = e.teczka && S.teczki.find(x => x.id === e.teczka); if (!t || !kartaOK(t)) return '';
   const o = ogledLast(t);
-  return `<div class="card"><div class="eyebrow">Standard nieruchomości</div>${o ? `<h3>${o.w.kat ? o.w.kat[0].toUpperCase() + o.w.kat.slice(1) : 'Za mało danych'}</h3><p class="small muted" style="margin:4px 0 10px">Oględziny z ${dataPl(o.ts)}${o.w.wstep.length ? ', wstępnie' : ''}. Nie zmienia wyniku wyceny.</p><a class="btn ghost" href="#/ogledziny/${t.id}/w/${o.id}" style="text-decoration:none">Zobacz oględziny</a>` : `<p class="small muted" style="margin:0 0 10px">Brak oględzin tej nieruchomości.</p><a class="btn ghost" href="#/ogledziny/${t.id}" style="text-decoration:none">Wykonaj oględziny</a>`}</div>`;
+  return `<div class="card"><div class="eyebrow">Standard nieruchomości</div>${o ? `<h3>${o.w.kat ? o.w.kat[0].toUpperCase() + o.w.kat.slice(1) : 'Za mało danych'}</h3><p class="small muted" style="margin:4px 0 10px">Oględziny z ${dataPl(o.ts)}${o.w.wstep.length ? ', wstępnie' : ''}. Nie zmienia wyniku analizy.</p><a class="btn ghost" href="#/ogledziny/${t.id}/w/${o.id}" style="text-decoration:none">Zobacz oględziny</a>` : `<p class="small muted" style="margin:0 0 10px">Brak oględzin tej nieruchomości.</p><a class="btn ghost" href="#/ogledziny/${t.id}" style="text-decoration:none">Wykonaj oględziny</a>`}</div>`;
 }
 function wynikOgl(w, zap) {
   const nazwa = w.kat ? w.kat[0].toUpperCase() + w.kat.slice(1) : 'Za mało danych', tick = (l, c, z) => l.map(x => `<div class="tick ${c}"><i>${z}</i><span>${esc(x)}</span></div>`).join('');
@@ -1044,7 +1026,7 @@ function viewOgledziny(p) {
   if (p[2] === 'w') {
     const o = lst.find(x => x.id === p[3]); if (!o) return [head('Wynik oględzin', '', true) + '<div class="empty"><b>Nie znaleziono</b></div>', v => $('[data-back]', v).onclick = () => go('#/teczka/' + id)];
     const w = o.done && o.w ? o.w : ocen(o, kat), STD = { niski: 'remont', 'przeciętny': 'dobry', wysoki: 'wysoki' }[w.kat];
-    const html = head('Wynik oględzin', esc(tName(t)) + ' · ' + dataPl(o.ts), true, true) + wynikOgl(w) + `${o.done ? '' : '<button class="btn" data-act="zap" type="button">Zapisz w teczce i raporcie</button><div class="gap"></div>'}${STD ? '<button class="btn ghost" data-act="uzyj" type="button">Użyj standardu w wycenie</button><div class="gap"></div>' : ''}<button class="btn ghost" data-act="pop" type="button">Popraw odpowiedzi</button><div class="gap"></div><button class="btn danger" data-act="del" type="button">Usuń oględziny</button>`;
+    const html = head('Wynik oględzin', esc(tName(t)) + ' · ' + dataPl(o.ts), true, true) + wynikOgl(w) + `${o.done ? '' : '<button class="btn" data-act="zap" type="button">Zapisz w teczce i raporcie</button><div class="gap"></div>'}${STD ? '<button class="btn ghost" data-act="uzyj" type="button">Użyj standardu w analizie</button><div class="gap"></div>' : ''}<button class="btn ghost" data-act="pop" type="button">Popraw odpowiedzi</button><div class="gap"></div><button class="btn danger" data-act="del" type="button">Usuń oględziny</button>`;
     return [html, v => {
       $('[data-back]', v).onclick = () => go(o.done ? '#/teczka/' + id : '#/ogledziny/' + id);
       const z = $('[data-act="zap"]', v); if (z) z.onclick = () => { o.done = true; o.w = ocen(o, kat); o.ts = Date.now(); t.ts = Date.now(); save.teczki(); toast('Zapisano w teczce'); go('#/teczka/' + id); };
@@ -1084,7 +1066,7 @@ async function fullAnalysis(t) {
   const out = { ts: Date.now(), kroki: [] }, krok = (k, ok, txt) => out.kroki.push({ k, ok, txt });
   const run = tryb => { const c = computeEntry(form(tryb)); if (c.err) return { txt: c.err }; const e = c.entry; if (!e.res.ok) return { txt: e.res.reason }; e.id = uid(); e.teczka = t.id; S.wyceny.unshift(e); S.last[tryb] = e; store.set('last', S.last); return { e }; };
   const a = run('sprzedaz'), b = ['dom', 'lokal', 'obiekt', 'garaz', 'mieszkanie'].includes(kat) ? run('najem') : { txt: 'Najem nie dotyczy tej kategorii.' };
-  krok('Wycena sprzedaży', !!a.e, a.e ? '' : a.txt); krok('Wycena najmu', !!b.e, b.e ? '' : b.txt);
+  krok('Analiza cen sprzedaży', !!a.e, a.e ? '' : a.txt); krok('Analiza czynszu najmu', !!b.e, b.e ? '' : b.txt);
   if (a.e || b.e) save.wyceny();
   out.saleId = a.e ? a.e.id : null; out.rentId = b.e ? b.e.id : null;
   const eg = a.e || b.e; let geo = null;
@@ -1096,9 +1078,9 @@ async function fullAnalysis(t) {
   try { const T = trendSeries(S.pool, { kat, m2min: Math.round(m2 * .7), m2max: Math.round(m2 * 1.3), years: 8 }); if (T.ok) { const L = T.points[T.points.length - 1]; out.trend = { med: L.med, yoy: T.yoy ? T.yoy.pct : null, n: T.n }; krok('Trend cen', true, ''); } else krok('Trend cen', false, T.reason); } catch (x) { krok('Trend cen', false, x.message); }
   if (a.e && b.e) { const I = { ...S.invest, pcc: '', cena: midRange(a.e).mid, czynsz: midRange(b.e).mid }, h = holdCalc(I);
     if (h.ok) { out.inw = { gross: h.gross, netPost: h.netPost, coc: h.coc, cfMies: h.cfMies, payback: h.payback, irr: h.irr, roi: h.roi, N: h.N, cena: I.cena, czynsz: I.czynsz }; krok('Rentowność inwestycji', true, ''); } else krok('Rentowność inwestycji', false, h.reason); }
-  else krok('Rentowność inwestycji', false, 'Potrzebne są obie wyceny.');
+  else krok('Rentowność inwestycji', false, 'Potrzebne są obie analizy.');
   const T = S.teczki.find(x => x.id === t.id); if (!T) return 'Teczka została usunięta na innym urządzeniu';   // w trakcie analizy mogła przyjść synchronizacja
-  if (!a.e && !b.e && T.analiza) return 'Nie udało się policzyć wycen: ' + (a.txt || b.txt);   // nieudana analiza nie kasuje poprzedniej
+  if (!a.e && !b.e && T.analiza) return 'Nie udało się policzyć analiz: ' + (a.txt || b.txt);   // nieudana analiza nie kasuje poprzedniej
   T.analiza = out; T.ts = Date.now(); save.teczki(); return null;
 }
 function viewAnaliza(id) {
@@ -1106,8 +1088,8 @@ function viewAnaliza(id) {
   if (!A) return [head('Analiza', '', true) + '<div class="empty"><b>Brak analizy</b>Uruchom pełną analizę w teczce nieruchomości.</div>', v => $('[data-back]', v).onclick = backT];
   const es = S.wyceny.find(w => w.id === A.saleId), en = S.wyceny.find(w => w.id === A.rentId), p1 = x => x == null ? '—' : pct1(x);
   const html = head('Pełna analiza', esc(tName(t)) + ' · ' + new Date(A.ts).toLocaleDateString('pl-PL'), true, true) + `
-  ${katImg(t.kat) ? `<img class="res-foto" src="${katImg(t.kat)}" alt="">` : ''}${es ? `<a class="card hero alink" href="#/wynik/h/${es.id}"><div class="lbl">Szacunkowa wartość</div><div class="big gold">${fmt(midRange(es).mid)} zł</div><div class="sub">${fmt(midRange(es).lo)} – ${fmt(midRange(es).hi)} zł · pewność ${LV[es.res.confidence.level].toLowerCase()}</div></a>` : ''}
-  ${en ? `<a class="card alink" href="#/wynik/h/${en.id}"><div class="eyebrow">Szacunkowy czynsz miesięcznie</div><h3>${fmt(midRange(en).mid)} zł</h3><div class="muted small">${fmt(midRange(en).lo)} – ${fmt(midRange(en).hi)} zł · pewność ${LV[en.res.confidence.level].toLowerCase()}</div></a>` : ''}
+  ${katImg(t.kat) ? `<img class="res-foto" src="${katImg(t.kat)}" alt="">` : ''}${es ? `<a class="card hero alink" href="#/wynik/h/${es.id}"><div class="lbl">Średnia cena podobnych nieruchomości</div><div class="big gold">${fmt(midRange(es).mid)} zł</div><div class="sub">${fmt(midRange(es).lo)} – ${fmt(midRange(es).hi)} zł · pewność ${LV[es.res.confidence.level].toLowerCase()}</div></a>` : ''}
+  ${en ? `<a class="card alink" href="#/wynik/h/${en.id}"><div class="eyebrow">Średni czynsz podobnych, miesięcznie</div><h3>${fmt(midRange(en).mid)} zł</h3><div class="muted small">${fmt(midRange(en).lo)} – ${fmt(midRange(en).hi)} zł · pewność ${LV[en.res.confidence.level].toLowerCase()}</div></a>` : ''}
   ${A.inw ? `<div class="card"><div class="eyebrow">Inwestycja przy cenie ${fmt(A.inw.cena)} zł i czynszu ${fmt(A.inw.czynsz)} zł</div><div class="kv"><span>Zwrot brutto</span><b>${p1(A.inw.gross)}</b></div><div class="kv"><span>Zwrot netto po podatku</span><b>${p1(A.inw.netPost)}</b></div><div class="kv"><span>IRR, ${A.inw.N} lat</span><b>${p1(A.inw.irr)}</b></div><div class="kv"><span>ROI, ${A.inw.N} lat</span><b>${p1(A.inw.roi)}</b></div><div class="kv"><span>Przepływ miesięczny</span><b>${A.inw.cfMies >= 0 ? '+' : '−'}${zl(Math.abs(A.inw.cfMies))}</b></div><p class="tiny muted" style="margin:8px 0 0">Założenia podatku, kosztów, kredytu i wzrostu wartości z kalkulatora. Bez wpisanego wzrostu wartość końcowa równa się cenie zakupu.</p><div class="gap"></div><button class="btn ghost" data-act="dokalk" type="button">Otwórz w kalkulatorze</button></div>` : ''}
   ${A.opis ? `<div class="card"><div class="eyebrow">Lokalizacja</div>${A.geo ? `<p class="small" style="margin:0 0 6px"><b>${esc(A.geo.street)} ${esc(A.geo.number)}, ${esc(A.geo.city)}</b></p>` : ''}<p class="small muted" style="margin:0 0 10px">${esc(A.opis)}</p>${okTiles(A.okol || [])}</div>` : ''}
   ${A.trend ? `<div class="card"><div class="eyebrow">Ceny podobnych nieruchomości: ${OBJ().pelna}</div><div class="kv"><span>Mediana, ostatni okres</span><b>${fmt(A.trend.med)} zł/m²</b></div><div class="kv"><span>Rok do roku</span><b>${A.trend.yoy == null ? '—' : plPct(A.trend.yoy)}</b></div><div class="kv"><span>Podstawa</span><b>${fmt(A.trend.n)} transakcji</b></div></div>` : ''}
@@ -1117,8 +1099,8 @@ function viewAnaliza(id) {
 }
 function teczkaSheet(e) {
   const cur = e.teczka ? S.teczki.find(t => t.id === e.teczka) : null;
-  openSheet(`<h3>Teczka nieruchomości</h3>${cur ? `<p class="small muted">Ta wycena jest w teczce: <b>${esc(tName(cur))}</b>.</p><a class="btn" href="#/teczka/${cur.id}" style="display:block;text-align:center;text-decoration:none">Otwórz teczkę</a><div class="gap"></div><button class="btn ghost" id="tc-un">Wyjmij z teczki</button><div class="gap"></div>` : ''}
-    <button class="btn ${cur ? 'ghost' : ''}" id="tc-new">Nowa teczka z tej wyceny</button>
+  openSheet(`<h3>Teczka nieruchomości</h3>${cur ? `<p class="small muted">Ta analiza jest w teczce: <b>${esc(tName(cur))}</b>.</p><a class="btn" href="#/teczka/${cur.id}" style="display:block;text-align:center;text-decoration:none">Otwórz teczkę</a><div class="gap"></div><button class="btn ghost" id="tc-un">Wyjmij z teczki</button><div class="gap"></div>` : ''}
+    <button class="btn ${cur ? 'ghost' : ''}" id="tc-new">Nowa teczka z tej analizy</button>
     ${S.teczki.filter(t => !cur || t.id !== cur.id).map(t => `<div class="gap"></div><button class="off" data-tc="${t.id}"><div><b>${esc(tName(t))}</b></div><div class="m">${[t.dzielnica, t.m2 ? t.m2 + ' m²' : ''].filter(Boolean).join(' · ')}</div></button>`).join('')}`, p => {
     const set = id => { e.teczka = id; save.wyceny(); closeSheet(); toast('Dodano do teczki'); render(); };
     $('#tc-new', p).onclick = () => { const t = newTeczka(e.subj); set(t.id); };
@@ -1136,7 +1118,7 @@ function viewUst() {
     <div class="card"><div class="eyebrow">Dziennik błędów</div><div id="errlog"></div></div>
     <div class="card"><div class="eyebrow">O aplikacji</div><div class="kv"><span>Wersja</span><b>${VERSION}</b></div><div class="kv"><span>Dane</span><b>tylko na tym urządzeniu</b></div>
     <div class="gap"></div><button class="btn ghost" data-act="upd">Wymuś aktualizację aplikacji</button><p class="tiny muted" style="margin:8px 0 0">Pobiera najnowszą wersję. Twoje dane (oferty, RCN, historia) zostają.</p>
-    <p class="small muted">Szacunek ma charakter orientacyjny i nie zastępuje wyceny rzeczoznawcy majątkowego. Wynik zawsze jest przedziałem z oceną pewności; cechy bez danych porównawczych nie zmieniają go.</p></div>`;
+    <p class="small muted">Wynik to średnia cen podobnych nieruchomości; określanie wartości nieruchomości należy do rzeczoznawcy majątkowego. Wynik zawsze ma przedział i ocenę pewności; cechy bez danych porównawczych nie zmieniają go.</p></div>`;
   return [html, v => {
     { const box = $('#logobox', v), draw = () => { box.innerHTML = `<div class="row" style="align-items:center;gap:14px"><div style="width:76px;height:76px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden"><img alt="Logo" src="${S.ust.logo || 'icons/logo-am.png'}" style="max-width:100%;max-height:100%"></div><div style="flex:1"><div class="small">${S.ust.logo ? 'Własne logo biura' : 'Domyślne logo AM'}</div><div class="tiny muted">Pojawia się w nagłówku raportu PDF.</div></div></div><div class="gap"></div><label class="btn ghost" style="display:block;text-align:center">Wgraj własne logo<input type="file" accept="image/*" id="logof" hidden></label>${S.ust.logo ? '<div class="gap"></div><button class="btn ghost" id="logoX">Przywróć domyślne</button>' : ''}`;
         $('#logof', box).onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { S.ust.logo = await resizeLogo(f); save.ust(); draw(); toast('Logo zapisane'); } catch { toast('Nie udało się wczytać obrazu'); } };
@@ -1154,7 +1136,7 @@ function viewUst() {
 
 async function syncCard(v) {
   const box = $('#syncbody', v), cfg = await sync.config();
-  const hint = '<p class="tiny muted" style="margin:10px 0 0">Dane (oferty, własne umowy, wyceny, ustawienia) są zapisywane na Twoim serwerze i widoczne na wszystkich połączonych urządzeniach. Dane RCN każde urządzenie pobiera osobno z serwera. Klucz jest tajny: nie wysyłaj go nikomu.</p>';
+  const hint = '<p class="tiny muted" style="margin:10px 0 0">Dane (oferty, własne umowy, analizy, ustawienia) są zapisywane na Twoim serwerze i widoczne na wszystkich połączonych urządzeniach. Dane RCN każde urządzenie pobiera osobno z serwera. Klucz jest tajny: nie wysyłaj go nikomu.</p>';
   if (!cfg) {
     box.innerHTML = `<p class="small muted" style="margin:0 0 12px">Połącz to urządzenie z serwerem, a telefon, tablet i komputer będą miały te same dane.</p>
       <label class="field"><span>Adres serwera</span><input class="in" id="sy-url" value="${esc(DEFAULT_URL)}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
@@ -1255,11 +1237,11 @@ function viewMapa() {
           const cells = buildGrid(sales, minN); cls = makeClasses(cells.map(c => c.med)); unit = `Mediana ceny za m² (zł) w kwadracie ok. 500 × 500 m. Pokazane tylko kwadraty z min. ${minN} transakcjami.`;
           ctl.cells(cells, cls.color, c => `<b>${fmt(c.med)} zł/m²</b> (mediana)<br>środkowe 50%: ${fmt(c.p25)}–${fmt(c.p75)} zł/m²<br><span class="tiny">${c.n} transakcji w tym kwadracie</span>`);
           pts = cells.flatMap(c => c.bounds);
-          stat(`<b>${fmt(cells.length)}</b> kwadratów z min. ${minN} transakcjami (z ${fmt(sales.length)} transakcji, ${KAT[m.kat].m}). Mediana ceny w kwadracie jest wskazówką, nie wyceną: różni się ${m.kat === 'dzialka' ? 'z przeznaczeniem i wielkością działki' : 'ze standardem i wielkością'}.`);
+          stat(`<b>${fmt(cells.length)}</b> kwadratów z min. ${minN} transakcjami (z ${fmt(sales.length)} transakcji, ${KAT[m.kat].m}). Mediana ceny w kwadracie jest tylko wskazówką: różni się ${m.kat === 'dzialka' ? 'z przeznaczeniem i wielkością działki' : 'ze standardem i wielkością'}.`);
         }
       }
       $('#maplegend', v).innerHTML = legendHTML(cls, unit);
-      { const ls = S.last.sprzedaz; const sj = m.mode === 'rent' ? null : m.mode !== 'najem' && ls?.res?.ok && (ls.subj.kat || 'mieszkanie') === m.kat ? ls.res.subLL : m.mode === 'najem' ? subj : null; ctl.subject(sj, 'Ostatnio wyceniana nieruchomość'); }
+      { const ls = S.last.sprzedaz; const sj = m.mode === 'rent' ? null : m.mode !== 'najem' && ls?.res?.ok && (ls.subj.kat || 'mieszkanie') === m.kat ? ls.res.subLL : m.mode === 'najem' ? subj : null; ctl.subject(sj, 'Ostatnio analizowana nieruchomość'); }
       if (fit && pts.length) ctl.fit(pts);
     };
     const redrawFilters = () => { $('#mapfilters', v).innerHTML = filters(); bindFilters(); };
@@ -1272,7 +1254,7 @@ function viewMapa() {
       const on = Object.keys(olay).filter(k => olay[k]), box = $('#olst', v); if (!on.length) { box.textContent = 'Dotknij, aby pokazać na mapie. Dane z OpenStreetMap, odświeżane co tydzień na serwerze.'; return; }
       const ls = S.last.sprzedaz; const ll = ls?.res?.ok ? ls.res.subLL : subj; const parts = [];
       if (ll) for (const k of on) { try { const { pts } = await loadPois(k, { url: OB.url(OBK_, 'osm', S.ust.rcnUrl), key: K('osm-file') }); const n = nearest(pts, ll); if (n) parts.push(`${OSM[k].one}: ${n.m < 1000 ? n.m + ' m' : (n.m / 1000).toFixed(1).replace('.', ',') + ' km'}${n.p.name ? ' (' + esc(n.p.name) + ')' : ''}`); } catch { } }
-      box.innerHTML = (parts.length ? `Od ostatnio wycenianej nieruchomości (w linii prostej), najbliżej: ${parts.join(', ')}. ` : '') + '© współtwórcy OpenStreetMap.';
+      box.innerHTML = (parts.length ? `Od ostatnio analizowanej nieruchomości (w linii prostej), najbliżej: ${parts.join(', ')}. ` : '') + '© współtwórcy OpenStreetMap.';
     };
     $$('#olay button', v).forEach(b => b.onclick = async () => {
       const k = b.dataset.v; if (!ctl) return;
@@ -1341,7 +1323,7 @@ function viewRynek() {
       const last = T.points[T.points.length - 1], first = T.points[0];
       box.innerHTML = `${lineChart(T.points, { label: 'Mediana ceny za m² w czasie' })}<div class="stats" style="margin:12px 0 10px"><div class="stat"><b>${fmt(last.med)}</b><span>zł/m², ostatni okres</span></div>
         <div class="stat"><b>${T.yoy ? plPct(T.yoy.pct) : '—'}</b><span>rok do roku</span></div><div class="stat"><b>${fmt(T.n)}</b><span>transakcji</span></div></div>
-        <p class="tiny muted" style="margin:8px 0 0">Linia: mediana ceny transakcyjnej za m² (akty notarialne, RCN) w okresach ${T.step === 12 ? 'rocznych' : T.step === 6 ? 'półrocznych' : 'kwartalnych'}; pasmo: środkowe 50% transakcji. Pokazane tylko okresy z co najmniej 8 transakcjami. ${first.label} → ${last.label}: ${plPct((last.med / first.med - 1) * 100, 0)}.${T.yoy ? ` Rok do roku: mediana z ostatnich 12 miesięcy (${T.yoy.na} transakcji) wobec poprzednich 12 (${T.yoy.nb}).` : ' Rok do roku: za mało transakcji w którymś roku.'} Ceny zmieniają się też ze standardem i metrażem, więc to wskazówka o rynku, nie wycena.</p>`;
+        <p class="tiny muted" style="margin:8px 0 0">Linia: mediana ceny transakcyjnej za m² (akty notarialne, RCN) w okresach ${T.step === 12 ? 'rocznych' : T.step === 6 ? 'półrocznych' : 'kwartalnych'}; pasmo: środkowe 50% transakcji. Pokazane tylko okresy z co najmniej 8 transakcjami. ${first.label} → ${last.label}: ${plPct((last.med / first.med - 1) * 100, 0)}.${T.yoy ? ` Rok do roku: mediana z ostatnich 12 miesięcy (${T.yoy.na} transakcji) wobec poprzednich 12 (${T.yoy.nb}).` : ' Rok do roku: za mało transakcji w którymś roku.'} Ceny zmieniają się też ze standardem i metrażem, więc to tylko wskazówka o rynku.</p>`;
       bindCharts(box);
     };
     const drawYield = () => {
@@ -1379,7 +1361,7 @@ function viewKalkulator() {
   const I = S.invest, f = (k, l, ph = '', hint = '') => `<label class="field"><span>${l}</span><input class="in" data-iv="${k}" inputmode="decimal" value="${I[k] ?? ''}" placeholder="${ph}">${hint ? `<small class="tiny muted">${hint}</small>` : ''}</label>`;
   const ls1 = S.last.sprzedaz?.res?.ok ? S.last.sprzedaz : null, ln = S.last.najem?.res?.ok ? S.last.najem : null;
   const html = head('Kalkulator inwestycyjny', 'Zwrot z inwestycji w najem', true) + `
-  ${ls1 || ln ? `<div class="card"><div class="eyebrow">Z ostatnich wycen</div><div class="row">${ls1 ? `<button class="btn ghost" data-act="from-s">Cena: ${fmt(midRange(ls1).mid)} zł</button>` : ''}${ln ? `<button class="btn ghost" data-act="from-n">Czynsz: ${fmt(midRange(ln).mid)} zł</button>` : ''}</div></div>` : ''}
+  ${ls1 || ln ? `<div class="card"><div class="eyebrow">Z ostatnich analiz</div><div class="row">${ls1 ? `<button class="btn ghost" data-act="from-s">Cena: ${fmt(midRange(ls1).mid)} zł</button>` : ''}${ln ? `<button class="btn ghost" data-act="from-n">Czynsz: ${fmt(midRange(ln).mid)} zł</button>` : ''}</div></div>` : ''}
   <div id="ikpi"></div>
   <div class="card"><div class="eyebrow">Zakup</div>${f('cena', 'Cena zakupu (zł)', 'np. 500000')}
     <div class="field"><span>Rynek (od tego zależy PCC)</span><div class="chips" data-ic="rynek">${[['wtorny', 'Wtórny (PCC 2%)'], ['pierwotny', 'Pierwotny (bez PCC)']].map(([v, n]) => `<button type="button" class="chip ${I.rynek === v ? 'on' : ''}" data-v="${v}">${n}</button>`).join('')}</div></div>
