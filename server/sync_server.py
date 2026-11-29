@@ -23,6 +23,7 @@ LOCK = threading.Lock()
 ZB_REQ = os.environ.get('OPERAT_ZB_REQ', '/var/lib/operat-sync/zbieraj.req')
 ZB_DIR = os.environ.get('OPERAT_ZB_DIR', '/var/lib/operat-otodom')
 ZB_ODSTEP = 3600                       # najwcześniej godzinę po poprzednim starcie
+ZB_WOJ = ('lubelskie', 'malopolskie')  # obszary zbierania: Lublin (woj. lubelskie), Kraków i okolice (małopolskie)
 
 
 def zb_stan():
@@ -32,17 +33,21 @@ def zb_stan():
         with open(os.path.join(ZB_DIR, 'log.txt'), encoding='utf-8', errors='replace') as f: lin = [l.rstrip() for l in f.readlines()[-400:] if l.strip()]
     except Exception: lin = []
     st['czeka'] = os.path.exists(ZB_REQ)
+    try: st['plan'] = json.load(open(os.path.join(ZB_DIR, 'plan.json')))
+    except Exception: pass
     st['log'] = lin[-14:]
     st['etap'] = next((l.strip() for l in reversed(lin) if l[:2] in ('1/', '2/', '3/', '4/', '5/')), '')
     return st
 
 
-def zb_start():
+def zb_start(body=None):
+    woj = (body or {}).get('woj') or 'lubelskie'
+    if woj not in ZB_WOJ: return 400, {'error': 'Nieznany obszar zbierania'}
     st = zb_stan()
     if st.get('czeka') or st.get('stan') == 'trwa': return 409, {'error': 'Zbieranie już trwa'}
     if time.time() - (st.get('start') or 0) < ZB_ODSTEP: return 429, {'error': 'Poprzednie zbieranie ruszyło mniej niż godzinę temu'}
-    with open(ZB_REQ, 'w') as f: f.write(str(int(time.time())))
-    return 200, {'ok': True}
+    with open(ZB_REQ, 'w') as f: f.write(woj)
+    return 200, {'ok': True, 'woj': woj}
 
 
 def db():
@@ -144,7 +149,10 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._auth(): return self._send(401, {'error': 'zły klucz'})
         if self.path.rstrip('/').endswith('/zbieranie'):
-            try: return self._send(*zb_start())
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(n) or b'{}') if 0 < n < 10000 else {}
+                return self._send(*zb_start(body if isinstance(body, dict) else {}))
             except Exception as e: return self._send(500, {'error': str(e)})
         if not self.path.rstrip('/').endswith('/sync'): return self._send(404, {'error': 'nie ma takiej ścieżki'})
         try:

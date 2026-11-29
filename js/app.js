@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.28.5';
+const VERSION = '1.29.0';
 const S = { wlasne: [], teczki: [], foto: {}, dokumenty: [],
   offers: [], poza: [], katy: [], sprz: [], rcn: null, rcnInne: null, tx: [], inne: [], pool: [], stats: {}, streets: [], budynki: {}, wyceny: [], last: {},
   ust: { biuro: 'AM Nieruchomości', haslo: 'Sprawdzone do końca.', agent: '', tel: '', email: '', www: '', rcnUrl: '' },
@@ -53,7 +53,7 @@ const armBoot = () => { ls.set(BOOT, '1'); setTimeout(() => ls.del(BOOT), 20000)
 armBoot();
 addEventListener('pagehide', () => ls.del(BOOT)); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ls.del(BOOT); });
 // Obszar inny niż Lublin bez ofert najmu: informacja tylko w aplikacji, nigdy w raporcie dla klienta (sprzedaż sprawdzona testem 26.11.2026)
-const testBanner = () => OBK_ !== 'lublin' && S.offers.length < 50 ? `<div class="banner warn"><span>!</span><span>${OBJ().pelna}: brak jeszcze ofert najmu z tego obszaru (zbieranie z Otodom obejmuje na razie lubelskie), więc wycena najmu i rentowność nie działają. Wycena sprzedaży korzysta z pełnych danych RCN i jest sprawdzona na krakowskich transakcjach.</span></div>` : '';
+const testBanner = () => OBK_ !== 'lublin' && S.offers.length < 50 ? `<div class="banner warn"><span>!</span><span>${OBJ().pelna}: brak jeszcze ofert najmu z tego obszaru (zbierzesz je w Danych: „Zbierz oferty teraz”), więc wycena najmu i rentowność jeszcze nie działają. Wycena sprzedaży korzysta z pełnych danych RCN i jest sprawdzona na krakowskich transakcjach.</span></div>` : '';
 const safeBanner = () => testBanner() + (S.safe ? '<div class="banner warn"><span>!</span><span>Poprzednie uruchomienie aplikacji nie zakończyło się poprawnie, więc dane RCN (transakcje) nie zostały wczytane. <button class="chip" data-act="safeoff" style="margin-top:8px">Wczytaj dane RCN</button></span></div>' : '');
 async function safeOff() { S.safe = false; armBoot(); S.rcn = await store.get(K('rcn'), null); S.rcnInne = await store.get(K('rcnInne'), null); setTx(); render(); checkRcn(); }
 document.addEventListener('click', e => { if (e.target.closest('[data-act="safeoff"]')) safeOff(); });
@@ -721,15 +721,17 @@ async function zbieranieCard(v) {
   if (!document.body.contains(box)) return;
   const trwa = st.czeka || st.stan === 'trwa';
   const wynik = st.wynik ? esc(st.wynik.replace(/^WYNIK:\s*/, '')) : '';
+  const zbObszar = st.woj === 'malopolskie' ? 'Kraków i okolice' : 'Lublin';   // starsze zbierania (bez obszaru) były z lubelskiego
+  const planTxt = st.plan ? `<p class="tiny muted" style="margin:6px 0 0">Samo zbiera też w nocy: Kraków i okolice ${esc(st.plan.krakow || '')}, Lublin ${esc(st.plan.lublin || '')}.</p>` : '';
   box.innerHTML = trwa
-    ? `<div class="kv"><span>Stan</span><b style="color:var(--gold-l)">${st.czeka && st.stan !== 'trwa' ? 'za chwilę rusza' : 'trwa'}</b></div>${st.start && st.stan === 'trwa' ? `<div class="kv"><span>Start</span><b>${czas(st.start)}</b></div>` : ''}${st.stan === 'trwa' && st.etap ? `<p class="small muted" style="margin:10px 0 0">${esc(st.etap)}</p>` : ''}${st.stan === 'trwa' && st.log?.length ? `<p class="tiny muted" style="margin:6px 0 0">${esc(st.log[st.log.length - 1].trim())}</p>` : ''}<p class="tiny muted" style="margin:10px 0 0">Trwa ok. 2 godzin. Możesz zamknąć aplikację, serwer zbiera dalej. Wynik pojawi się sam po zakończeniu.</p>`
-    : `${st.stan !== 'brak' ? `<div class="kv"><span>Ostatnie zbieranie</span><b>${czas(st.koniec || st.start)}</b></div><p class="small ${st.stan === 'blad' ? '' : 'muted'}" style="margin:8px 0 12px${st.stan === 'blad' ? ';color:var(--warn)' : ''}">${st.proba ? 'Próba bez zapisu. ' : ''}${wynik || (st.stan === 'blad' ? 'Przerwane.' : '')}</p>` : '<p class="small muted" style="margin:0 0 12px">Serwer jeszcze nie zbierał ofert.</p>'}
-       <button class="btn" data-act="zbieraj">Zbierz oferty teraz</button><p class="tiny muted" style="margin:8px 0 0">Najem i sprzedaż z całego województwa. Serwer zbiera w tle ok. 2 godzin, a nowe oferty pobiorą się same przy synchronizacji.</p>`;
+    ? `<div class="kv"><span>Stan</span><b style="color:var(--gold-l)">${st.czeka && st.stan !== 'trwa' ? 'za chwilę rusza' : 'trwa'}</b></div>${st.stan === 'trwa' ? `<div class="kv"><span>Obszar</span><b>${zbObszar}</b></div>` : ''}${st.start && st.stan === 'trwa' ? `<div class="kv"><span>Start</span><b>${czas(st.start)}</b></div>` : ''}${st.stan === 'trwa' && st.etap ? `<p class="small muted" style="margin:10px 0 0">${esc(st.etap)}</p>` : ''}${st.stan === 'trwa' && st.log?.length ? `<p class="tiny muted" style="margin:6px 0 0">${esc(st.log[st.log.length - 1].trim())}</p>` : ''}<p class="tiny muted" style="margin:10px 0 0">Trwa ok. 2 godzin. Możesz zamknąć aplikację, serwer zbiera dalej. Wynik pojawi się sam po zakończeniu.</p>`
+    : `${st.stan !== 'brak' ? `<div class="kv"><span>Ostatnie zbieranie</span><b>${zbObszar}, ${czas(st.koniec || st.start)}</b></div><p class="small ${st.stan === 'blad' ? '' : 'muted'}" style="margin:8px 0 12px${st.stan === 'blad' ? ';color:var(--warn)' : ''}">${st.proba ? 'Próba bez zapisu. ' : ''}${wynik || (st.stan === 'blad' ? 'Przerwane.' : '')}</p>` : '<p class="small muted" style="margin:0 0 12px">Serwer jeszcze nie zbierał ofert.</p>'}
+       <button class="btn" data-act="zbieraj">Zbierz oferty teraz: ${esc(OBJ().pelna)}</button><p class="tiny muted" style="margin:8px 0 0">${OBK_ === 'krakow' ? 'Najem i sprzedaż z Krakowa i 9 powiatów wokół.' : 'Najem i sprzedaż z całego województwa lubelskiego.'} Obszar zmienisz przyciskiem z nazwą miasta u góry. Serwer zbiera w tle ok. 2 godzin, a nowe oferty pobiorą się same przy synchronizacji.</p>${planTxt}`;
   const b = $('[data-act="zbieraj"]', box);
   if (b) b.onclick = async () => {
-    if (!confirm('Uruchomić zbieranie ofert na serwerze? Potrwa ok. 2 godzin.')) return;
+    if (!confirm(`Uruchomić zbieranie ofert na serwerze (${OBJ().pelna})? Potrwa ok. 2 godzin.`)) return;
     b.disabled = true;
-    try { await sync.api('/v1/zbieranie', {}); toast('Zbieranie ruszy w ciągu minuty'); }
+    try { await sync.api('/v1/zbieranie', { woj: OBK_ === 'krakow' ? 'malopolskie' : 'lubelskie' }); toast('Zbieranie ruszy w ciągu minuty'); }
     catch (e) { toast(e.message); }
     zbieranieCard(v);
   };

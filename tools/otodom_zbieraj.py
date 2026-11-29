@@ -191,7 +191,7 @@ def main():
         app = otworz_aplikacje(ctx, a.app, a.sync, key); zn = app.evaluate(ZNANE_JS)
         log(f'    w bazie {zn["wszystkie"]} ofert (najem mieszkań w Lublinie {zn["n"]}; wg województw {zn["woj"]}), zebrań {zn["zebrania"]}')
         pierwsze = zn['woj'].get(a.woj, 0) < 100                     # pierwsze zebranie tego województwa: wszystko jest nowe
-        maxn = a.max_nowych if a.max_nowych is not None else (30000 if pierwsze else 400)
+        maxn0 = a.max_nowych
         if zn['n'] < 100: raise SystemExit('Baza wygląda na niepełną (mniej niż 100 ofert). Przerywam, nic nie zapisano.')
         pg = ctx.new_page()
         log(f'2/5 Lista ofert ({a.woj}{", obszar Kraków i okolice" if obszar else ", całe województwo"})...')
@@ -228,6 +228,8 @@ def main():
             if pid: r['portalId'] = pid
         nowe = [r for r in wsz if r['portalId'] not in zn['m'] and ('#' + r['portalId']) not in zn['m']]
         log(f'3/5 Nowe ogłoszenia: {len(nowe)}{" (pierwsze zebranie tego województwa)" if pierwsze else ""}')
+        # bezpiecznik: gdy prawie wszystko wygląda na nowe, coś jest nie tak z rozpoznawaniem ogłoszeń (po przerwie w zbieraniu nowych bywa więcej, więc próg względny)
+        maxn = maxn0 if maxn0 is not None else (30000 if pierwsze else max(400, int(0.6 * len(wsz))))
         if len(nowe) > maxn: raise SystemExit(f'Podejrzanie dużo nowych ({len(nowe)}). Przerywam, nic nie zapisano.')
         # do otwarcia: nowe + (poza Lublinem) wcześniej zebrane, ale jeszcze nieotwarte; najwyżej --max-otwarc w jednym przebiegu, reszta w kolejnych
         dotw = nowe + ([r for r in wsz if r not in nowe and r['portalId'] not in zn['sz']] if a.woj != 'lubelskie' else [])
