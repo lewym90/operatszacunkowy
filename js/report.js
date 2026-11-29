@@ -56,7 +56,7 @@ export async function buildReport(e, ust, opts = {}) {
   };
   const hd = t => { text(t, 34, C.ink, 400, 'Marcellus'); ctx.fillStyle = C.gold; ctx.fillRect(M, y - 26, 56, 3); y += 2; };
   const footer = n => {
-    ctx.font = '400 21px Archivo'; ctx.fillStyle = C.ink2; ctx.textAlign = 'center'; ctx.fillText('Materiał informacyjny pośrednika. Nie jest operatem szacunkowym w rozumieniu ustawy o gospodarce nieruchomościami.', W / 2, H - 34); ctx.textAlign = 'left';
+    ctx.font = '400 21px Archivo'; ctx.fillStyle = C.ink2; ctx.textAlign = 'center'; ctx.fillText('Materiał informacyjny pośrednika. Nie jest wyceną nieruchomości.', W / 2, H - 34); ctx.textAlign = 'left';
     ctx.fillStyle = C.line; ctx.fillRect(M, H - 118, W - 2 * M, 2);
     ctx.font = '400 22px Archivo'; ctx.fillStyle = C.ink2;
     const who = [ust.agent ? 'Sporządził: ' + ust.agent : '', ust.biuro, ust.tel, ust.email, ust.www].filter(Boolean).join('  ·  ');
