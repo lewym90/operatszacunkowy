@@ -284,7 +284,13 @@ export const PRZEDZIAL = {
     lokal: { _: 1.047, wysoka: 0.444, 'średnia': 0.456, niska: 1.236 },       // od −36% do +56% / od −37% do +58% / od −71% do +244%
     garaz: { _: 0.545, 'średnia': 0.407, niska: 0.584 },                       // od −33% do +50% / od −44% do +79%
   },
-  najem: {},
+  // Najem: oferty Krakowa i okolic, 29.11.2026 (ulica oferty schowana w całości; pokrycie na drugiej połowie: mieszkania 76%, domy 88%, lokale 79%, hale/obiekty 84%). Garaże: za mało ofert.
+  najem: {
+    mieszkanie: { _: 0.184, wysoka: 0.155, 'średnia': 0.184 },   // od −14% do +17% / od −17% do +20%
+    dom: { _: 0.437 },                                         // od −35% do +55%
+    lokal: { _: 0.632 },                                       // od −47% do +88%
+    obiekt: { _: 0.821 },                                      // od −56% do +127%
+  },
 };
 export const srodek = r => r.total.sr ?? (r.total.lo + r.total.hi) / 2;
 function kalibruj(r, subject, opts = {}) {
