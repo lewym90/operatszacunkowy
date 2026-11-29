@@ -343,7 +343,9 @@ export function estimateRent(offers, subject, opts = {}) {
   if (r.ok && RM) {
     const sub = { m2: subject.m2, pokoje: subject.pokoje, pietro: subject.pietro, rok: subject.rok, dzielnica: subject.dzielnica, ulica: subject.ulica,
       attrs: { ...(subject.attrs || {}), ...(subject.meble === 'tak' ? { meble: 1 } : subject.meble === 'nie' ? { meble: 0 } : {}) }, wysoki: subject.standard === 'wysoki' ? 1 : subject.standard ? 0 : RM.wysPrev };
-    const pB = RM.predict(sub), pA = r.total.mid, wB = sMsc ? (opts.wBMiasto ?? 0.6) : 0.6, ag = Math.abs(Math.log(pA / pB));   // opts.wBMiasto: tylko testy (waga modelu całej bazy dla miasteczek)
+    // Miasteczka (od 1.28.5): bez modelu całej bazy, bo w bazie przeważa Kraków i ciągnął wyceny w górę. Test 29.11 (113 ofert z 37 miejscowości):
+    // średni błąd 13,3% → 10,5%, mediana 10,0 → 7,0, zawyżanie +6,4% → +1,7% (zysk względem 1.28.4 +2,8 pkt; względem stanu sprzed 1.28.4 +6,1 pkt, margines +3,4…+8,9).
+    const pB = RM.predict(sub), pA = r.total.mid, wB = sMsc ? (opts.wBMiasto ?? 0) : 0.6, ag = Math.abs(Math.log(pA / pB));   // opts.wBMiasto: tylko testy
     const ctr = Math.exp(wB * Math.log(pB) + (1 - wB) * Math.log(pA));
     const { lo, mid, hi } = rangeFrom(RM.res, ctr, ag, subject.m2, sNowe, opts.range || RANGE_MODE, opts.rangeParams), m2 = subject.m2;
     Object.defineProperty(r, '_hy', { value: { RM, ctr, ag, pA, pB, sNowe, m2 }, enumerable: false });   // do testów wstecznych (nie trafia do zapisu)
@@ -446,11 +448,15 @@ export function estimateSale(tx, subject, opts = {}) {
 // Pozycji jest zwykle niewiele, więc przy braku danych wynik NIE jest podawany (minimum THRESH.min_n pozycji).
 export function estimateRentKat(offers, subject, opts = {}) {
   const kat = subject.kat, F = SIZE_F[kat] || 2, notes = [], pool = offers.filter(o => o.kat === kat && o.wlaczone !== false && !(o.flagi && o.flagi.length) && o.m2 > 0 && o.cena > 0);
+  // Miejscowość oferty (od 1.28.5) tylko dla lokali użytkowych poza głównym miastem obszaru: test 29.11 lokale poza Krakowem (110) średni błąd 74,1% → 44,7%,
+  // mediana 45,2 → 26,7, zawyżanie +41,7% → 0% (zysk +29,3 pkt, margines +17,8…+42,7). Domy i hale: bez pewnej różnicy albo szkodzi — bez zmian.
+  // opts.miasto: tylko testy (włącza dla każdego rodzaju i tematu z miejscowością).
+  const mW = subject.miasto && (opts.miasto || (kat === 'lokal' && norm(subject.miasto) !== norm(subject.obszarMiasto || ''))) ? norm(subject.miasto) : null;
   if (pool.length < 5) return { ok: false, n: pool.length, reason: `Za mało danych o najmie tej kategorii (${pool.length} w bazie, minimum 5). Dodaj umowy lub oferty tej kategorii (Dane → Własne umowy, wybierz rodzaj nieruchomości).` };
   const sc = pool.map(o => {
     const sz = sizeLog(o.m2, subject.m2, F); if (sz <= 0) return null;
     const sameSt = subject.ulica && o.ulica && streetKey(o.ulica) === streetKey(subject.ulica), sameDz = subject.dzielnica && norm(o.dzielnica) === norm(subject.dzielnica);
-    const loc = (sameSt ? 1 : sameDz ? 0.9 : 0.4) * (opts.miasto && subject.miasto && o.miasto && norm(o.miasto) !== norm(subject.miasto) ? 0.15 : 1), w = loc * (0.3 + 0.7 * sz); if (w < 0.08) return null;   // opts.miasto: tylko testy
+    const loc = (sameSt ? 1 : sameDz ? 0.9 : 0.4) * (mW && o.miasto && norm(o.miasto) !== mW ? 0.15 : 1), w = loc * (0.3 + 0.7 * sz); if (w < 0.08) return null;
     return { id: o.id, kind: 'oferta', pm2: o.cena / o.m2, cena: o.cena, m2: o.m2, pokoje: null, pietro: null, rok: o.rok || null, opis: [o.ulica, o.dzielnica].filter(Boolean).join(', ') || subject.obszarMiasto || 'Lublin', w, local: !!(sameSt || sameDz), src: o.own ? 'własna umowa' : 'oferta z ogłoszenia' };
   }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, 40);
   notes.push(`Baza tej kategorii jest mała (${pool.length} pozycji), więc przedział jest szeroki, a pewność niska. Wynik to czynsz za m² z podobnych metrażowo umów i ofert, bez korekt na cechy.`);
