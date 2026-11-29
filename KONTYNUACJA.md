@@ -287,6 +287,8 @@ Kraków, dane na serwerze — zrobione 25–26.11: `woj_zbieraj.sh 12` dał 45 p
 
 **Rok budowy z ogłoszeń w sprzedaży mieszkań (29.11, `server/rok_eksp.sh`, Kraków, 600 transakcji z 6 mies.):** ogłoszenia nie mają numeru budynku ani współrzędnych, więc rok przypisany ulicy, gdy lata z ogłoszeń zgodne (4 277 ogłoszeń, 1 004 ulice; rok ma 50–57% transakcji). Dziś 8,5%; podmioty z rokiem: −0,3 / −0,2 / −0,1 pkt (trzy progi) → BEZ PEWNEJ RÓŻNICY. Bloki 1945–1989 sugerują zysk (9,7 → 8,3%), ale próba ~55 i niespójna między progami. **Bez zmian.** Położenie (porównania z tego samego budynku i okolicy) już niesie „epokę” budynku. Ewidencja budynków Krakowa (WFS `geodezja.eco.um.krakow.pl/krakow-egib`) ma kondygnacje i rodzaj, NIE ma roku budowy; z sesji Claude niedostępna (sieć), z serwera tak.
 
+**Działki — próby poprawy (29.11, Kraków, 500–700 transakcji z 12 mies., każda z wcześniejszych):** dziś mediana błędu ok. 45%. (a) baza bez aktów z kilkoma działkami: −0,9 pkt, bez pewności; (b) przeznaczenie ma znaczenie: bez niego −2,4 pkt; ostrzejsza waga zgodności przeznaczenia +1,0 pkt bez pewności; (c) przeznaczenie z Krajowej Integracji MPZP (`tools/mpzp_punkty.py`, punkt działki → oznaczenie planu, 7 281 punktów z 4 lat bez przeznaczenia w akcie): tylko 9% leży w planie (MN 275, R 86, U 49…), 91% poza planem; uzupełnienie: +0,4 pkt (tylko z planu) / −0,2 pkt (też „brak planu”), bez pewności (`tools/dzialki_mpzp_eksp.mjs`). **Bez zmian.** Usługa KIMP: WMS GetFeatureInfo, warstwa `plany`, EPSG:2180 (oś N,E), tekst z kolumną „Rodzaj oznaczenia”; ok. 0,8 s/punkt, 4 równolegle bez problemu.
+
 ## 11. Lista pomysłów i stan (numeracja ustalona z właścicielem 30.10)
 
 Gdy właściciel zapyta „co jeszcze jest do zrobienia”, podać punkty z sekcji „Zablokowane / czeka”.
