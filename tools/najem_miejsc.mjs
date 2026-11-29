@@ -6,7 +6,7 @@ import { estimateRent, segmentTags, streetKey } from './js/engine.js';
 const all = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const pool = all.filter(o => o.woj === 'malopolskie' && (o.typ || 'najem') === 'najem' && (!o.kat || o.kat === 'mieszkanie') && o.wlaczone !== false && !(o.flagi && o.flagi.length) && o.m2 > 0 && o.cena > 0);
 const grupa = o => o.ulica ? 'u:' + (o.miasto || '') + ':' + streetKey(o.ulica) : 'o:' + o.id;
-const subj = o => ({ tryb: 'najem', kat: 'mieszkanie', miasto: o.miasto || '', ulica: o.ulica || '', dzielnica: o.dzielnica || '', m2: o.m2, pokoje: o.pokoje, pietro: o.pietro ?? null, rok: o.rok || null, standard: segmentTags(o.tytul).wysoki ? 'wysoki' : null, meble: o.attrs && o.attrs.meble === 1 ? 'tak' : o.attrs && o.attrs.meble === 0 ? 'nie' : null, attrs: o.attrs || null });
+const subj = o => ({ tryb: 'najem', kat: 'mieszkanie', miasto: o.miasto || '', obszarMiasto: 'Kraków', ulica: o.ulica || '', dzielnica: o.dzielnica || '', m2: o.m2, pokoje: o.pokoje, pietro: o.pietro ?? null, rok: o.rok || null, standard: segmentTags(o.tytul).wysoki ? 'wysoki' : null, meble: o.attrs && o.attrs.meble === 1 ? 'tak' : o.attrs && o.attrs.meble === 0 ? 'nie' : null, attrs: o.attrs || null });
 const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const krk = o => /^krak[oó]w$/i.test((o.miasto || '').trim());
 const okol = pool.filter(o => !krk(o)), miasto = pool.filter(krk).sort((a, b) => hash(a.id + 'm') - hash(b.id + 'm')).slice(0, 600);

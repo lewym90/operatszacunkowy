@@ -285,7 +285,9 @@ export function estimateRent(offers, subject, opts = {}) {
   const useA = {}; for (const [k] of ATTRS) useA[k] = L.ok && L.attr[k] && L.attr[k].sig && sAttr[k] != null;
   // Obszar z wieloma miejscowościami (Kraków i okolice): oferty z innej miejscowości mają małą wagę, a gdy w dzielnicy jest za mało ofert,
   // najpierw szukamy w tej samej miejscowości. Bez miejscowości podmiotu (Lublin) — bez zmian. opts.bezMiasta: tylko testy porównawcze.
-  const sMsc = subject.miasto && !opts.bezMiasta ? norm(subject.miasto) : null;
+  // Tylko dla miejscowości poza głównym miastem obszaru: test 29.11 (tools/najem_miejsc.mjs, 113 ofert z 37 miejscowości) — średni błąd 16,6% → 13,3%
+  // (zysk +3,3 pkt, margines +1,8…+4,8); w samym Krakowie zmiana nie pomagała (−0,0 pkt), więc tam liczy się jak dotąd.
+  const sMsc = subject.miasto && !opts.bezMiasta && norm(subject.miasto) !== norm(subject.obszarMiasto || '') ? norm(subject.miasto) : null;
   const build = (sizeTol, dzOnly, mOnly) => pool.map(o => {
     if (Math.abs(o.m2 - subject.m2) / subject.m2 > sizeTol) return null;
     if (Math.abs(o.pokoje - subject.pokoje) > 1) return null;
