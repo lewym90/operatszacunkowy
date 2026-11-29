@@ -1,5 +1,5 @@
 // Oferty spoza Lublina nie mogą zmienić niczego w Lublinie, a nie mogą też zginąć.
-const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
+const { chromium } = require('./pw.cjs'), http = require('http'), fs = require('fs'), path = require('path');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const srv = http.createServer((q, r) => { const p = path.join(process.cwd(), decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); fs.readFile(p, (e, d) => { if (e) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream' }); r.end(d); } }); });
 let zle = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) zle++; };

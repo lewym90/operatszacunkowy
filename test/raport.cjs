@@ -1,5 +1,5 @@
 // Raport PDF: trzy warianty (krótki, pełny, z wykresami rynku). Wymaga rcn_trend.json z rynek.cjs.
-let _pw; try { _pw = require('playwright'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw; const { spawn } = require('child_process'); const fs = require('fs'), path = require('path');
+let _pw; try { _pw = require('./pw.cjs'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw; const { spawn } = require('child_process'); const fs = require('fs'), path = require('path');
 const SP = process.argv[2], OUT = SP + '/shots-raport'; fs.mkdirSync(OUT, { recursive: true }); const rcn = SP + '/rcn_trend.json';
 let seed = 9; const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
 const DZ = [{ n: 'Śródmieście', st: ['Krakowskie Przedmieście', 'Lipowa', 'Narutowicza'], pm: 62 }, { n: 'Wrotków', st: ['Granata', 'Wrotkowska', 'Hutnicza'], pm: 52 }, { n: 'Czuby', st: ['Dworska', 'Rudnicka', 'Wileńska'], pm: 55 }];

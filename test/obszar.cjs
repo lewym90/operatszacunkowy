@@ -1,5 +1,5 @@
 // Obszary pracy: Lublin działa jak dotąd, Kraków i okolice ma osobne dane (pliki krakow/ z tego samego serwera), przełączanie niczego nie kasuje.
-const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
+const { chromium } = require('./pw.cjs'), http = require('http'), fs = require('fs'), path = require('path');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 let zle = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) zle++; };
 const COLS = ['id', 'tran', 'cena', 'rynek', 'rodzaj', 'rok', 'funkcja', 'izby', 'kond', 'm2', 'ulica', 'nr', 'udzial', 'lat', 'lon', 'data', 'msc'];

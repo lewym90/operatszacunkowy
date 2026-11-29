@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Zbieranie ofert z Otodom na serwerze:
-#  - przycisk „Zbierz oferty teraz” w aplikacji zbiera obszar wybrany w aplikacji (Lublin albo Kraków i okolice),
-#  - samo co noc: Kraków i okolice o 1:30, Lublin w niedzielę o 4:30 (gdy coś jeszcze się zbiera, czeka na koniec).
+#  - przycisk „Zbierz oferty teraz” w aplikacji zbiera obszar aplikacji (Kraków i okolice),
+#  - samo co noc: Kraków i okolice o 1:30 (gdy coś jeszcze się zbiera, czeka na koniec).
+# Lublin nie jest już zbierany (29.11.2026): jego dane zostają na serwerze tylko do testów porównawczych; dawny timer Lublina jest wyłączany.
 # Aktualizuje serwer synchronizacji (z kopią i powrotem, gdyby nie wstał). Nie rusza innych aplikacji na serwerze ani Caddy.
 set -euo pipefail
 B=https://lewym90.github.io/operatszacunkowy
@@ -25,7 +26,7 @@ PathExists=/var/lib/operat-sync/zbieraj.req
 [Install]
 WantedBy=multi-user.target
 U
-for o in krakow lublin; do
+for o in krakow; do
 cat > /etc/systemd/system/operat-otodom-$o.service <<U
 [Unit]
 Description=Operat: zbieranie ofert według planu ($o)
@@ -36,11 +37,12 @@ ExecStart=/bin/bash -c 'curl -fsSL https://lewym90.github.io/operatszacunkowy/se
 U
 done
 printf '[Unit]\nDescription=Operat: Kraków i okolice co noc\n[Timer]\nOnCalendar=*-*-* 01:30\nRandomizedDelaySec=10min\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/operat-otodom-krakow.timer
-printf '[Unit]\nDescription=Operat: Lublin raz w tygodniu\n[Timer]\nOnCalendar=Sun *-*-* 04:30\nRandomizedDelaySec=10min\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/operat-otodom-lublin.timer
-echo '{"krakow":"codziennie ok. 1:30","lublin":"w niedzielę ok. 4:30"}' > /var/lib/operat-otodom/plan.json; chmod 644 /var/lib/operat-otodom/plan.json
+echo '{"krakow":"codziennie ok. 1:30"}' > /var/lib/operat-otodom/plan.json; chmod 644 /var/lib/operat-otodom/plan.json
+systemctl disable --now operat-otodom-lublin.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/operat-otodom-lublin.timer /etc/systemd/system/operat-otodom-lublin.service
 systemctl daemon-reload
-systemctl enable --now operat-otodom-start.path operat-otodom-krakow.timer operat-otodom-lublin.timer >/dev/null 2>&1
-ok=1; for u in operat-otodom-start.path operat-otodom-krakow.timer operat-otodom-lublin.timer; do systemctl is-active --quiet $u || { echo "BŁĄD: $u nie działa"; ok=0; }; done
+systemctl enable --now operat-otodom-start.path operat-otodom-krakow.timer >/dev/null 2>&1
+ok=1; for u in operat-otodom-start.path operat-otodom-krakow.timer; do systemctl is-active --quiet $u || { echo "BŁĄD: $u nie działa"; ok=0; }; done
 [ $ok = 1 ] || exit 1
-echo "OK: przycisk zbiera wybrany obszar, plan zbierania włączony. Najbliższe terminy:"
-systemctl list-timers 'operat-otodom-*' --no-pager | sed -n '1,3p'
+echo "OK: przycisk zbiera Kraków i okolice, nocne zbieranie Krakowa włączone, Lublin wyłączony. Najbliższy termin:"
+systemctl list-timers 'operat-otodom-*' --no-pager | sed -n '1,2p'

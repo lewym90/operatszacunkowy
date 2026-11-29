@@ -1,5 +1,5 @@
 // Ekran Start (1.22): kafelki prowadzą do właściwych ekranów, pasek Więcej otwiera menu, a wszystkie zakładki są osiągalne na telefonie.
-let _pw; try { _pw = require('playwright'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw; const { spawn } = require('child_process'); const path = require('path');
+let _pw; try { _pw = require('./pw.cjs'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw; const { spawn } = require('child_process'); const path = require('path');
 (async () => {
   const srv = spawn('python3', ['-m', 'http.server', '8765', '-d', path.resolve(__dirname, '..')], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 800));
   const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' }), p = await ctx.newPage(), errs = [];

@@ -112,7 +112,7 @@ export async function buildReport(e, ust, opts = {}) {
   const okolSrc = () => { text((opts.okolicaNote ? opts.okolicaNote + ' ' : '') + 'Odległość w linii prostej od budynku do najbliższego punktu danego rodzaju. Dane punktów: OpenStreetMap (© współtwórcy OpenStreetMap).', 21, C.ink2, 400, 'Archivo', 1.38); y += 22; };
   const D1 = 'Niniejsze zestawienie ma charakter wyłącznie orientacyjny i informacyjny. ';
   const SPEC = { inwest: 'Analiza inwestycyjna', lokal: 'Analiza lokalizacji', rent: 'Rentowność najmu', rynek: 'Raport rynku lokalnego' };
-  docTitle = SPEC[variant] || (sale ? 'Orientacyjna analiza wartości nieruchomości' : 'Orientacyjna analiza czynszu najmu'); docSub = variant === 'rynek' ? 'Lublin i okolice' : [adres, adres ? 'Lublin' : '', String(s.m2).replace('.', ',') + ' m²'].filter(Boolean).join(' · ');
+  docTitle = SPEC[variant] || (sale ? 'Orientacyjna analiza wartości nieruchomości' : 'Orientacyjna analiza czynszu najmu'); docSub = variant === 'rynek' ? (s.obszarMiasto ? s.obszarMiasto + ' i okolice' : 'Lublin i okolice') : [adres, adres ? (s.miasto || 'Lublin') : '', String(s.m2).replace('.', ',') + ' m²'].filter(Boolean).join(' · ');
   newPage(true);
   if (SPEC[variant]) {
     if (variant === 'inwest') { const { inp: I, h, scen } = opts.invest;

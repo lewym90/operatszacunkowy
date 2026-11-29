@@ -1,4 +1,4 @@
-let _pw; try { _pw = require('playwright'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw;
+let _pw; try { _pw = require('./pw.cjs'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw;
 const { spawn } = require('child_process'); const fs = require('fs'), path = require('path');
 const SP = process.argv[2], OUT = SP + '/shots-kalk'; fs.mkdirSync(OUT, { recursive: true });
 (async () => {

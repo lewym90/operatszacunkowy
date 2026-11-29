@@ -515,7 +515,7 @@ export function estimateSaleKat(tx, subject, opts = {}) {
   if (kat === 'dzialka') notes.push('Cena za m² gruntu. Przeznaczenie działki wg planu miejscowego (jeśli RCN je zna) ma wpływ na wagę porównania.');
   if (kat === 'garaz' || kat === 'lokal') notes.push(`Dane dotyczą lokali (garaży i lokali użytkowych) sprzedawanych ${subject.obszarMiejsc || 'w Lublinie i okolicy'}; lokali tego typu jest w RCN znacznie mniej niż mieszkań.`);
   if (excluded) notes.push(`Pominięto ${fmtN(excluded)} rekordów tej kategorii: kilka nieruchomości w jednym akcie, udział w prawie, brak lub niejednoznaczna powierzchnia (RCN podaje grunt raz w m², raz w hektarach) albo cena za m² poza rozsądnym zakresem.`);
-  if (llKind) notes.push(`Lokalizacja podmiotu: ${llKind}.`); else notes.push('Nie ustalono współrzędnych podmiotu: lokalizację oceniono tylko po nazwie ulicy, więc wynik dotyczy rynku całej okolicy Lublina.');
+  if (llKind) notes.push(`Lokalizacja podmiotu: ${llKind}.`); else notes.push(`Nie ustalono współrzędnych podmiotu: lokalizację oceniono tylko po nazwie ulicy, więc wynik dotyczy rynku ${subject.obszarMiasto ? 'całego obszaru (' + subject.obszarMiasto + ' i okolice)' : 'całej okolicy Lublina'}.`);
   if (subject.rok != null) unused.push('rok budowy (RCN go nie zawiera dla tej kategorii)');
   if (subject.standard) unused.push('standard wykończenia (RCN go nie zawiera)');
   const ce = []; if (!subLL) ce.push('brak współrzędnych podmiotu');

@@ -189,10 +189,11 @@ def main():
         ctx = b.new_context(locale='pl-PL', timezone_id='Europe/Warsaw', viewport={'width': 1366, 'height': 900}, user_agent=UA)
         log('1/5 Aplikacja: pobieram bazę z serwera...')
         app = otworz_aplikacje(ctx, a.app, a.sync, key); zn = app.evaluate(ZNANE_JS)
-        log(f'    w bazie {zn["wszystkie"]} ofert (najem mieszkań w Lublinie {zn["n"]}; wg województw {zn["woj"]}), zebrań {zn["zebrania"]}')
+        log(f'    w bazie {zn["wszystkie"]} ofert (najem mieszkań w obszarze aplikacji {zn["n"]}; wg województw {zn["woj"]}), zebrań {zn["zebrania"]}')
         pierwsze = zn['woj'].get(a.woj, 0) < 100                     # pierwsze zebranie tego województwa: wszystko jest nowe
         maxn0 = a.max_nowych
-        if zn['n'] < 100: raise SystemExit('Baza wygląda na niepełną (mniej niż 100 ofert). Przerywam, nic nie zapisano.')
+        # bezpiecznik: baza z serwera nie doszła (liczone wszystkie oferty, niezależnie od obszaru, który aplikacja pokazuje)
+        if zn['wszystkie'] < 100: raise SystemExit('Baza wygląda na niepełną (mniej niż 100 ofert). Przerywam, nic nie zapisano.')
         pg = ctx.new_page()
         log(f'2/5 Lista ofert ({a.woj}{", obszar Kraków i okolice" if obszar else ", całe województwo"})...')
         wsz, tot = lista(pg)
@@ -259,7 +260,7 @@ def main():
         for k, rr in filtry.items(): app.evaluate('([x, k, w]) => window.__am.importOffers(x, { attrs: [k], woj: w })', [rr, k, a.woj])
         pz = app.evaluate('() => { const S = window.__am.S, a = S.offers.concat(S.katy, S.sprz, S.poza), k = a.filter(o => o.woj === "malopolskie"); return [S.offers.length, S.katy.length, S.sprz.length, S.poza.length, k.length]; }')
         log(f'    nowe {w["dodane"]}, znane {w["zaktualizowane"]}, zebranie nr {w["zebranie"]}')
-        log(f'    w bazie: najem mieszkań Lublin {pz[0]}, najem domów/lokali/hal/garaży {pz[1]}, sprzedaż Lublin {pz[2]}, spoza Lublina {pz[3]} (w tym Kraków i okolice {pz[4]})')
+        log(f'    w bazie: najem mieszkań {pz[0]}, najem domów/lokali/hal/garaży {pz[1]}, sprzedaż {pz[2]} (obszar aplikacji), spoza obszaru {pz[3]}; razem Kraków i okolice {pz[4]}')
         log('5/5 Wysyłam na serwer...')
         app.evaluate('() => window.__am.sync.run()'); time.sleep(3)
         for _ in range(90):

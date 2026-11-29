@@ -13,7 +13,11 @@ export const OBSZARY = {
     miasta: ['kraków', 'krakow'], opis: 'Kraków i 9 powiatów wokół (krakowski, wielicki, myślenicki, bocheński, wadowicki, chrzanowski, miechowski, proszowicki, olkuski)',
   },
 };
-export const LISTA = ['lublin', 'krakow'];
+// Obszary widoczne w aplikacji: tylko Kraków i okolice (decyzja 29.11.2026: Lublin nie jest już potrzebny).
+// Lublin zostaje w kodzie i na serwerze wyłącznie do testów porównawczych; testy włączają go flagą __AM_TEST_LUBLIN (test/pw.cjs).
+export const LISTA = globalThis.__AM_TEST_LUBLIN ? ['lublin', 'krakow'] : ['krakow'];
+export const DOMYSLNY = LISTA[0];
+export const WYBOR = LISTA.length > 1;   // czy jest z czego wybierać (pigułka z wyborem i kafelki pierwszego wejścia)
 export const get = k => OBSZARY[k] || OBSZARY.lublin;
 
 // Klucz w pamięci urządzenia: Lublin bez przedrostka (zgodność z danymi, które już są na urządzeniach), inne obszary z przedrostkiem.

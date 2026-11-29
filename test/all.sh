@@ -21,6 +21,7 @@ node test/lock.cjs
 node test/poza.cjs
 node test/obszar.cjs
 node test/zbieranie.cjs
+node test/tylko_krakow.cjs
 python3 test/rcn_paczka_test.py
 python3 test/obszar_plik_test.py
 python3 test/otodom_reguly_test.py

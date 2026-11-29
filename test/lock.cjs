@@ -1,5 +1,5 @@
 // Jedna karta naraz: druga karta dostaje nakładkę i nie zapisuje; przejęcie przenosi blokadę, a pierwsza karta się zamraża.
-let pw; try { pw = require('playwright'); } catch { pw = require('/opt/npm-tools/node_modules/playwright'); }
+let pw; try { pw = require('./pw.cjs'); } catch { pw = require('/opt/npm-tools/node_modules/playwright'); }
 const { spawn } = require('child_process'); const path = require('path');
 (async () => {
   const srv = spawn('python3', ['-m', 'http.server', '8765', '-d', path.resolve(__dirname, '..')], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 800));

@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.29.0';
+const VERSION = '1.30.0';
 const S = { wlasne: [], teczki: [], foto: {}, dokumenty: [],
   offers: [], poza: [], katy: [], sprz: [], rcn: null, rcnInne: null, tx: [], inne: [], pool: [], stats: {}, streets: [], budynki: {}, wyceny: [], last: {},
   ust: { biuro: 'AM Nieruchomości', haslo: 'Sprawdzone do końca.', agent: '', tel: '', email: '', www: '', rcnUrl: '' },
@@ -38,6 +38,7 @@ let OBK_ = 'lublin';
 const OBK = () => OBK_, OBJ = () => OB.get(OBK_), K = n => OB.klucz(OBK_, n);
 const bk = k => OBK_ === 'lublin' ? k : OBK_ + ':' + k;   // klucz roku budowy (ten sam adres w innym mieście to inny budynek)
 // pola tematu wyceny dla obszarów z wieloma miejscowościami; dla Lublina brak (wynik identyczny jak dotąd)
+const phUl = () => OBK_ === 'lublin' ? 'Bluszczowa' : 'Długa', phDz = () => OBK_ === 'lublin' ? 'Śródmieście' : 'Krowodrza';   // przykłady w polach formularzy
 const subjObszar = f => OBK_ === 'lublin' ? {} : { miasto: (f.miasto || '').trim() || OBJ().miasto, obszarMiasto: OBJ().miasto, obszarOkol: 'okolice: ' + OBJ().pelna, obszarMiejsc: 'w obszarze ' + OBJ().pelna };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const now = () => new Date().getFullYear();
@@ -58,7 +59,7 @@ const safeBanner = () => testBanner() + (S.safe ? '<div class="banner warn"><spa
 async function safeOff() { S.safe = false; armBoot(); S.rcn = await store.get(K('rcn'), null); S.rcnInne = await store.get(K('rcnInne'), null); setTx(); render(); checkRcn(); }
 document.addEventListener('click', e => { if (e.target.closest('[data-act="safeoff"]')) safeOff(); });
 async function load() {
-  { const o = await store.get('obszar', null); OBK_ = OB.OBSZARY[o] ? o : 'lublin'; S.obWybrany = !!OB.OBSZARY[o]; }
+  { const o = await store.get('obszar', null); OBK_ = OB.LISTA.includes(o) ? o : OB.DOMYSLNY; S.obWybrany = !OB.WYBOR || OB.LISTA.includes(o); }
   S.wlasne = await store.get('wlasne', []); podziel(await store.get('offers', [])); S.budynki = await store.get('budynki', {}); S.wyceny = await store.get('wyceny', []); S.teczki = await store.get('teczki', []); S.dokumenty = await store.get('dokumenty', []); S.foto = await store.get('foto', {});
   { const m = {}; let ch = false; for (const [k, v] of Object.entries(S.budynki)) { const nk = /^[a-z]+:/.test(k) ? k : migrateAddrKey(k); if (nk !== k) ch = true; m[nk] = v; } if (ch) { S.budynki = m; store.set('budynki', m); } }
   S.ust = { ...S.ust, ...(await store.get('ust', {})) }; S.rcn = S.safe ? null : await store.get(K('rcn'), null); S.rcnInne = S.safe ? null : await store.get(K('rcnInne'), null); setTx();
@@ -152,7 +153,7 @@ function render() {
 const go = h => { location.hash = h; };
 let mapCtl = null;
 
-const obszPill = () => `<button type="button" class="obsz" data-area aria-label="Obszar pracy: ${OBJ().pelna}. Zmień">${ICON.pin}<span>${OBJ().pelna}</span><i>▾</i></button>`;
+const obszPill = () => OB.WYBOR ? `<button type="button" class="obsz" data-area aria-label="Obszar pracy: ${OBJ().pelna}. Zmień">${ICON.pin}<span>${OBJ().pelna}</span><i>▾</i></button>` : `<span class="obsz stala" aria-label="Obszar pracy: ${OBJ().pelna}">${ICON.pin}<span>${OBJ().pelna}</span></span>`;
 // Wybór obszaru: kafelki (przy pierwszym wejściu i z pigułki w nagłówku). Dane każdego obszaru zostają na urządzeniu, przełączenie nie kasuje niczego.
 function obszarSheet(first) {
   openSheet(`<div class="eyebrow">${first ? 'Na jakim obszarze pracujesz?' : 'Obszar pracy'}</div><div class="obtiles">${OB.LISTA.map(k => { const O = OB.get(k); return `<button type="button" class="obt${k === OBK_ ? ' on' : ''}" data-ob="${k}"><b>${O.pelna}</b><small>${O.opis}</small></button>`; }).join('')}</div>
@@ -190,7 +191,7 @@ let startMemo = null;
 function viewStart() {
   const n = remindN();
   const html = `<div class="home-hero"><img class="hh-img" src="img/start.webp" alt=""><div class="hh-top"><img class="home-logo" src="icons/logo-am.png" alt="AM Nieruchomości"><div><h1 class="gold">OPERAT<br>SZACUNKOWY</h1>${obszPill()}</div><button class="bell" data-act="bell" aria-label="Zadania i przypomnienia${n ? ': ' + n : ''}">${ICON.dzwonek}${n ? `<i class="nb">${n}</i>` : ''}</button></div>
-    <div class="hh-stats"><div class="hs"><b id="hs-m">—</b><span>mediana zł/m², mieszkania</span></div><div class="hs"><b id="hs-y">—</b><span>zmiana rok do roku</span></div></div></div>${safeBanner()}${S.obWybrany ? '' : `<div class="card obfirst"><div class="eyebrow">Na jakim obszarze pracujesz?</div><div class="obtiles two">${OB.LISTA.map(k => { const O = OB.get(k); return `<button type="button" class="obt${k === OBK_ ? ' on' : ''}" data-ob="${k}"><b>${O.pelna}</b><small>${O.opis}</small></button>`; }).join('')}</div><p class="tiny muted" style="margin:10px 0 0">Później zmienisz to pigułką z nazwą obszaru w nagłówku.</p></div>`}
+    <div class="hh-stats"><div class="hs"><b id="hs-m">—</b><span>mediana zł/m², mieszkania</span></div><div class="hs"><b id="hs-y">—</b><span>zmiana rok do roku</span></div></div></div>${safeBanner()}${S.obWybrany || !OB.WYBOR ? '' : `<div class="card obfirst"><div class="eyebrow">Na jakim obszarze pracujesz?</div><div class="obtiles two">${OB.LISTA.map(k => { const O = OB.get(k); return `<button type="button" class="obt${k === OBK_ ? ' on' : ''}" data-ob="${k}"><b>${O.pelna}</b><small>${O.opis}</small></button>`; }).join('')}</div><p class="tiny muted" style="margin:10px 0 0">Później zmienisz to pigułką z nazwą obszaru w nagłówku.</p></div>`}
   <div class="tiles"><button type="button" class="tile wide" data-tile="#/ogledziny" style="background-image:url(img/t-ogledziny.webp)"><span class="tl"><b>Karta oględzin</b><small>Ocena standardu, 25 punktów</small></span></button>${TILES.map(([k, l, im]) => `<button type="button" class="tile" data-tile="${k}" style="background-image:url(img/t-${im}.webp)"><span class="tl"><b>${l}</b><small>${esc(tileInfo(k))}</small></span></button>`).join('')}</div>
   <div class="skyline" aria-hidden="true"><img src="img/panorama.webp" alt=""></div>`;
   return [html, v => {
@@ -234,10 +235,10 @@ function viewWycena() {
   ${ready ? `<div class="banner"><span>◈</span><span>${stat}. Wynik zawsze jako przedział z oceną pewności.</span></div>`
       : `<div class="banner warn"><span>!</span><span>${sale ? 'Brak danych o transakcjach (RCN).' : 'Brak ofert najmu.'} Najpierw zaimportuj dane w zakładce <b>Dane</b>.</span></div>`}
   <form class="card" id="f" autocomplete="off" novalidate>
-    ${OBK_ !== 'lublin' ? miejscField(f) : ''}${sale || !flat ? `<div class="grid3"><label class="field"><span>Ulica${flat ? '' : ' (opcjonalnie)'}</span><input class="in" name="ulica" list="dl-st" value="${esc(f.ulica)}" placeholder="np. Bluszczowa"></label>
+    ${OBK_ !== 'lublin' ? miejscField(f) : ''}${sale || !flat ? `<div class="grid3"><label class="field"><span>Ulica${flat ? '' : ' (opcjonalnie)'}</span><input class="in" name="ulica" list="dl-st" value="${esc(f.ulica)}" placeholder="np. ${phUl()}"></label>
       <label class="field"><span>Nr</span><input class="in" name="nr" value="${esc(f.nr)}" inputmode="text" placeholder="13"></label></div>`
-      : `<label class="field"><span>Dzielnica (opcjonalnie)</span><input class="in" name="dzielnica" list="dl-dz" value="${esc(f.dzielnica)}" placeholder="np. Śródmieście"></label>
-      <div class="grid3"><label class="field"><span>Ulica</span><input class="in" name="ulica" list="dl-st" value="${esc(f.ulica)}" placeholder="np. Granata"></label>
+      : `<label class="field"><span>Dzielnica (opcjonalnie)</span><input class="in" name="dzielnica" list="dl-dz" value="${esc(f.dzielnica)}" placeholder="np. ${phDz()}"></label>
+      <div class="grid3"><label class="field"><span>Ulica</span><input class="in" name="ulica" list="dl-st" value="${esc(f.ulica)}" placeholder="np. ${phUl()}"></label>
       <label class="field"><span>Nr budynku</span><input class="in" name="nr" value="${esc(f.nr)}" inputmode="text" placeholder="1"></label></div>
       <p class="tiny muted" style="margin:-6px 0 12px">Ulica i numer budynku dają dokładne odległości do przystanków, szkół i innych ważnych miejsc.</p>`}
     <datalist id="dl-st">${S.streets.map(s => `<option value="${esc(s)}">`).join('')}</datalist><datalist id="dl-dz">${dz.map(s => `<option value="${esc(s)}">`).join('')}</datalist>
@@ -616,10 +617,10 @@ function applyCollection(found, opt = {}) {
   return { added, updated, zebranie: c };
 }
 function zebrania() {
-  const z = zebr(), st = statusFn(), cnt = { nowe: 0, aktualne: 0, nieaktualne: 0 }; S.offers.forEach(o => cnt[st(o)]++);
+  let z = zebr(); const st = statusFn(), cnt = { nowe: 0, aktualne: 0, nieaktualne: 0 }; S.offers.forEach(o => cnt[st(o)]++);
   const d = ts => new Date(ts).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
   return `<div class="kv"><span>Aktualne</span><b>${fmt(cnt.aktualne + cnt.nowe)}</b></div><div class="kv"><span>w tym nowe</span><b>${fmt(cnt.nowe)}</b></div><div class="kv"><span>Nieaktualne (zostają w bazie)</span><b>${fmt(cnt.nieaktualne)}</b></div><div class="kv"><span>Z linkiem do ogłoszenia</span><b>${fmt(S.offers.filter(o => o.url).length)}</b></div>
-    ${z.length ? `<div class="eyebrow" style="margin:12px 0 4px">Ostatnie zebrania</div>${z.slice(-4).reverse().map(x => `<div class="kv"><span>${d(x.ts)} · ${x.woj === 'malopolskie' ? 'Kraków i okolice' : 'Lublin'} · ${x.pelne ? 'pełny przegląd' : 'częściowe'}</span><b>${fmt(x.n)}</b></div>`).join('')}` : '<p class="tiny muted" style="margin:8px 0 0">Brak zapisanych zebrań. Pierwsze zebranie ofert oznaczy wszystkie jako aktualne.</p>'}
+    ${(z = z.filter(x => OB.LISTA.includes(x.woj === 'malopolskie' ? 'krakow' : 'lublin'))).length ? `<div class="eyebrow" style="margin:12px 0 4px">Ostatnie zebrania</div>${z.slice(-4).reverse().map(x => `<div class="kv"><span>${d(x.ts)} · ${x.woj === 'malopolskie' ? 'Kraków i okolice' : 'Lublin'} · ${x.pelne ? 'pełny przegląd' : 'częściowe'}</span><b>${fmt(x.n)}</b></div>`).join('')}` : '<p class="tiny muted" style="margin:8px 0 0">Brak zapisanych zebrań. Pierwsze zebranie ofert oznaczy wszystkie jako aktualne.</p>'}
     <p class="tiny muted" style="margin:8px 0 0">Oferta „nieaktualna” to taka, której nie było w ostatnim pełnym przeglądzie portalu. Zostaje w bazie i nadal pomaga w wycenie.</p>`;
 }
 S.of = { status: '', pokoje: '', metraz: '', dz: '', attrs: [], parking: '', lim: 60 };
@@ -673,7 +674,7 @@ function viewDane() {
   const n = S.offers.length, fl = S.offers.filter(o => o.flagi && o.flagi.length).length, off = S.offers.filter(o => o.wlaczone === false).length;
   const meta = S.rcn?.meta;
   const html = head('Dane', 'Źródła i import') + safeBanner() + `
-  <div class="card"><div class="eyebrow">Oferty najmu</div><div class="kv"><span>W bazie</span><b>${fmt(n)}</b></div>${S.katy.length ? `<div class="kv"><span>Najem domów, lokali, hal, garaży</span><b>${fmt(S.katy.length)}</b></div>` : ''}${S.sprz.length ? `<div class="kv"><span>Oferty sprzedaży (osobno, poza wycenami najmu)</span><b>${fmt(S.sprz.length)}</b></div>` : ''}${S.poza.length ? `<div class="kv"><span>${OBK_ === 'lublin' ? 'Spoza Lublina' : 'Spoza obszaru ' + OBJ().pelna} (czekają, poza wycenami)</span><b>${fmt(S.poza.length)}</b></div>` : ''}<div class="kv"><span>Podejrzane (pominięte)</span><b>${fl}</b></div><div class="kv"><span>Wyłączone ręcznie</span><b>${off}</b></div>
+  <div class="card"><div class="eyebrow">Oferty najmu</div><div class="kv"><span>W bazie</span><b>${fmt(n)}</b></div>${S.katy.length ? `<div class="kv"><span>Najem domów, lokali, hal, garaży</span><b>${fmt(S.katy.length)}</b></div>` : ''}${S.sprz.length ? `<div class="kv"><span>Oferty sprzedaży (osobno, poza wycenami najmu)</span><b>${fmt(S.sprz.length)}</b></div>` : ''}${S.poza.length && OB.WYBOR ? `<div class="kv"><span>${OBK_ === 'lublin' ? 'Spoza Lublina' : 'Spoza obszaru ' + OBJ().pelna} (czekają, poza wycenami)</span><b>${fmt(S.poza.length)}</b></div>` : ''}<div class="kv"><span>Podejrzane (pominięte)</span><b>${fl}</b></div><div class="kv"><span>Wyłączone ręcznie</span><b>${off}</b></div>
     <div class="gap"></div><button class="btn" data-act="pdf">Wgraj PDF z ofertami</button><div class="gap"></div><button class="btn ghost" data-act="paste">Wklej tekst ofert</button>
     <input type="file" id="fpdf" accept="application/pdf" multiple hidden>
     <p class="tiny muted" style="margin:10px 0 0">W Safari: lista ofert → Udostępnij → Drukuj → pinch na podglądzie → Zapisz do Plików. Plik wgrywasz tutaj. Odczyt dzieje się na tym urządzeniu, bez internetu i bez AI.</p></div>
@@ -722,11 +723,12 @@ async function zbieranieCard(v) {
   const trwa = st.czeka || st.stan === 'trwa';
   const wynik = st.wynik ? esc(st.wynik.replace(/^WYNIK:\s*/, '')) : '';
   const zbObszar = st.woj === 'malopolskie' ? 'Kraków i okolice' : 'Lublin';   // starsze zbierania (bez obszaru) były z lubelskiego
-  const planTxt = st.plan ? `<p class="tiny muted" style="margin:6px 0 0">Samo zbiera też w nocy: Kraków i okolice ${esc(st.plan.krakow || '')}, Lublin ${esc(st.plan.lublin || '')}.</p>` : '';
+  const planL = st.plan ? OB.LISTA.filter(k => st.plan[k]).map(k => `${OB.get(k).pelna} ${esc(st.plan[k])}`) : [];
+  const planTxt = planL.length ? `<p class="tiny muted" style="margin:6px 0 0">Samo zbiera też w nocy: ${planL.join(', ')}.</p>` : '';
   box.innerHTML = trwa
     ? `<div class="kv"><span>Stan</span><b style="color:var(--gold-l)">${st.czeka && st.stan !== 'trwa' ? 'za chwilę rusza' : 'trwa'}</b></div>${st.stan === 'trwa' ? `<div class="kv"><span>Obszar</span><b>${zbObszar}</b></div>` : ''}${st.start && st.stan === 'trwa' ? `<div class="kv"><span>Start</span><b>${czas(st.start)}</b></div>` : ''}${st.stan === 'trwa' && st.etap ? `<p class="small muted" style="margin:10px 0 0">${esc(st.etap)}</p>` : ''}${st.stan === 'trwa' && st.log?.length ? `<p class="tiny muted" style="margin:6px 0 0">${esc(st.log[st.log.length - 1].trim())}</p>` : ''}<p class="tiny muted" style="margin:10px 0 0">Trwa ok. 2 godzin. Możesz zamknąć aplikację, serwer zbiera dalej. Wynik pojawi się sam po zakończeniu.</p>`
     : `${st.stan !== 'brak' ? `<div class="kv"><span>Ostatnie zbieranie</span><b>${zbObszar}, ${czas(st.koniec || st.start)}</b></div><p class="small ${st.stan === 'blad' ? '' : 'muted'}" style="margin:8px 0 12px${st.stan === 'blad' ? ';color:var(--warn)' : ''}">${st.proba ? 'Próba bez zapisu. ' : ''}${wynik || (st.stan === 'blad' ? 'Przerwane.' : '')}</p>` : '<p class="small muted" style="margin:0 0 12px">Serwer jeszcze nie zbierał ofert.</p>'}
-       <button class="btn" data-act="zbieraj">Zbierz oferty teraz: ${esc(OBJ().pelna)}</button><p class="tiny muted" style="margin:8px 0 0">${OBK_ === 'krakow' ? 'Najem i sprzedaż z Krakowa i 9 powiatów wokół.' : 'Najem i sprzedaż z całego województwa lubelskiego.'} Obszar zmienisz przyciskiem z nazwą miasta u góry. Serwer zbiera w tle ok. 2 godzin, a nowe oferty pobiorą się same przy synchronizacji.</p>${planTxt}`;
+       <button class="btn" data-act="zbieraj">Zbierz oferty teraz: ${esc(OBJ().pelna)}</button><p class="tiny muted" style="margin:8px 0 0">${OBK_ === 'krakow' ? 'Najem i sprzedaż z Krakowa i 9 powiatów wokół.' : 'Najem i sprzedaż z całego województwa lubelskiego.'}${OB.WYBOR ? ' Obszar zmienisz przyciskiem z nazwą miasta u góry.' : ''} Serwer zbiera w tle ok. 2 godzin, a nowe oferty pobiorą się same przy synchronizacji.</p>${planTxt}`;
   const b = $('[data-act="zbieraj"]', box);
   if (b) b.onclick = async () => {
     if (!confirm(`Uruchomić zbieranie ofert na serwerze (${OBJ().pelna})? Potrwa ok. 2 godzin.`)) return;
@@ -845,7 +847,7 @@ function ownSheet(id) {
   const chips = (k, items) => `<div class="chips" data-oc="${k}">${items.map(([v, n]) => `<button type="button" class="chip ${d[k] === v ? 'on' : ''}" data-v="${v}">${n}</button>`).join('')}</div>`;
   openSheet(`<h3>Umowa najmu</h3><p class="small muted">Czynsz najmu z umowy (bez czynszu administracyjnego i opłat). Bez danych osobowych.</p>
     <div class="field"><span>Rodzaj nieruchomości</span>${chips('kat', [['mieszkanie', 'Mieszkanie'], ['dom', 'Dom'], ['lokal', 'Lokal użytkowy'], ['obiekt', 'Hala / obiekt'], ['garaz', 'Garaż']])}</div>
-    <label class="field"><span>Ulica</span><input class="in" id="o-ul" list="o-dl" value="${esc(w?.ulica || '')}" placeholder="np. Granata"></label><datalist id="o-dl">${S.streets.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    <label class="field"><span>Ulica</span><input class="in" id="o-ul" list="o-dl" value="${esc(w?.ulica || '')}" placeholder="np. ${phUl()}"></label><datalist id="o-dl">${S.streets.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
     <label class="field"><span>Dzielnica (uzupełni się z ulicy)</span><input class="in" id="o-dz" value="${esc(w?.dzielnica || '')}"></label>
     <div class="grid2"><label class="field"><span>Powierzchnia (m²)</span><input class="in" id="o-m2" inputmode="decimal" value="${w?.m2 ?? ''}"></label><label class="field"><span>Rok budowy (opcj.)</span><input class="in" id="o-rok" inputmode="numeric" maxlength="4" value="${w?.rok ?? ''}"></label></div>
     <div class="grid2"><label class="field"><span>Pokoje</span><input class="in" id="o-pk" inputmode="numeric" value="${w?.pokoje ?? ''}"></label><label class="field"><span>Piętro (0 = parter)</span><input class="in" id="o-pi" inputmode="numeric" value="${w?.pietro ?? ''}"></label></div>
@@ -870,7 +872,7 @@ function ownSheet(id) {
       const rok = num('#o-rok'); if (rok != null && !(rok >= 1700 && rok <= now() + 3)) return toast('Rok budowy wygląda błędnie');
       let dz = $('#o-dz', p).value.trim(), ul = $('#o-ul', p).value.trim();
       if (!dz && ul) { const inf = inferDistrict(allOffers(), S.tx, ul); if (inf) dz = inf.name; }
-      const rec = { id: w?.id || uid(), ulica: ul, dzielnica: dz, m2, pokoje: Math.round(pk || 0), pietro: num('#o-pi'), rok, standard: d.standard, meble: d.meble, ...(d.kat !== 'mieszkanie' ? { kat: d.kat } : { kat: undefined }), cena: Math.round(cena), czynsz: num('#o-ca'), ts: w?.ts || Date.now() };
+      const rec = { id: w?.id || uid(), ulica: ul, dzielnica: dz, ...(w?.miasto || OBK_ !== 'lublin' ? { miasto: w?.miasto || OBJ().miasto } : {}), m2, pokoje: Math.round(pk || 0), pietro: num('#o-pi'), rok, standard: d.standard, meble: d.meble, ...(d.kat !== 'mieszkanie' ? { kat: d.kat } : { kat: undefined }), cena: Math.round(cena), czynsz: num('#o-ca'), ts: w?.ts || Date.now() };
       if (w) Object.assign(w, rec); else S.wlasne.push(rec);
       save.wlasne(); closeSheet(); toast('Zapisano umowę'); render(); if (again) setTimeout(() => ownSheet(null), 350);
     };

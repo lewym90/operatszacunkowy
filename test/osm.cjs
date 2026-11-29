@@ -1,5 +1,5 @@
 // Warstwy OSM na mapie: zapytanie do Overpass jest podstawione (brak sieci w CI). Sprawdza włączanie, odległość do najbliższego punktu, zapis w pamięci i błąd sieci.
-let _pw; try { _pw = require('playwright'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw; const { spawn } = require('child_process'); const path = require('path');
+let _pw; try { _pw = require('./pw.cjs'); } catch { _pw = require('/opt/npm-tools/node_modules/playwright'); } const { chromium } = _pw; const { spawn } = require('child_process'); const path = require('path');
 (async () => {
   const srv = spawn('python3', ['-m', 'http.server', '8765', '-d', path.resolve(__dirname, '..')], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 800));
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });

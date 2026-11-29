@@ -1,6 +1,6 @@
 // Przycisk „Zbierz oferty teraz” zbiera obszar wybrany w aplikacji; serwer zapisuje obszar w prośbie i pokazuje plan nocnego zbierania.
 // Uruchamia prawdziwy serwer synchronizacji (server/sync_server.py) z prośbą i stanem w katalogu tymczasowym.
-const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), { spawn } = require('child_process');
+const { chromium } = require('./pw.cjs'), http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), { spawn } = require('child_process');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 let zle = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) zle++; };
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'zb-')), REQ = path.join(T, 'zbieraj.req'), KEY = 'testkey-0123456789-abcdefghijk', PORT = 20000 + Math.floor(Math.random() * 20000);
@@ -26,7 +26,7 @@ const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.spl
   await p.goto(U + '#/dane'); await p.waitForSelector('[data-act="zbieraj"]', { timeout: 10000 });
   const t1 = await p.innerText('#zbbody');
   ok(/Zbierz oferty teraz: Lublin i okolice/.test(t1) && /województwa lubelskiego/.test(t1), 'Lublin: przycisk i opis dla Lublina');
-  ok(/Kraków i okolice,/.test(t1) && /Samo zbiera też w nocy: Kraków i okolice codziennie ok\. 1:30, Lublin w niedzielę ok\. 4:30/.test(t1), 'ostatnie zbieranie z nazwą obszaru i plan nocny');
+  ok(/Kraków i okolice,/.test(t1) && /Samo zbiera też w nocy:.*Kraków i okolice codziennie ok\. 1:30/.test(t1) && /Lublin i okolice w niedzielę ok\. 4:30/.test(t1), 'ostatnie zbieranie z nazwą obszaru i plan nocny');
   await p.click('[data-act="zbieraj"]'); await p.waitForTimeout(800);
   ok(fs.existsSync(REQ) && fs.readFileSync(REQ, 'utf8') === 'lubelskie' && /Lublin i okolice/.test(dialogi[0] || ''), 'Lublin: przycisk zostawia prośbę dla lubelskiego');
   fs.unlinkSync(REQ); fs.writeFileSync(path.join(T, 'stan.json'), JSON.stringify({ stan: 'gotowe', start: 1, koniec: 2, proba: false, wynik: '' }));
