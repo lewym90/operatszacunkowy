@@ -12,6 +12,7 @@ node test/ulice.test.mjs
 node test/najemkat.test.mjs
 node test/jakosc.test.mjs
 node test/adres.test.mjs
+node test/standard.test.mjs
 if grep -rIilE 'dorad' js css index.html manifest.webmanifest sw.template.js server tools; then echo 'FAIL: niedozwolone słowo z rdzenia dorad'; exit 1; fi
 node test/ogledziny.test.mjs
 node test/rynek.test.mjs

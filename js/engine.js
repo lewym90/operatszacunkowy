@@ -399,6 +399,15 @@ export function estimateRent(offers, subject, opts = {}) {
   return kalibruj(r, subject, opts);
 }
 
+// Standard mieszkania przy sprzedaży (od 1.32.0). Akty notarialne nie podają stanu, więc porównania z RCN mają „przeciętny” stan rynku.
+// Korekta względem przeciętnego stanu zmierzona na 1 845 ogłoszeniach sprzedaży z rynku wtórnego, Kraków i okolice, 29.11.2026
+// (tools/standard_eksp.mjs; model w obrębie lokalizacji z metrażem, wiekiem budynku i piętrem; dwie połowy danych: do remontu −12,8 / −12,4%, wysoki +13,7 / +9,5%).
+export const STANDARD_SPRZ = {
+  remont: { k: -0.12, n: 'do remontu', z: '1 845 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
+  dobry: { k: 0, n: 'dobry', z: '1 845 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
+  wysoki: { k: 0.12, n: 'wysoki', z: '1 845 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
+};
+
 // ---------- SPRZEDAŻ (transakcje RCN) ----------
 // rcn: { cols:[...], rows:[[...]] } -> obiekty (patrz rcn.js: rcnToObjects)
 
@@ -466,12 +475,17 @@ export function estimateSale(tx, subject, opts = {}) {
     const known = sc.filter(s => s.rokBudowy != null).length;
     notes.push(`Rok budowy podmiotu: ${subject.rok} (${YEAR_BANDS[yearBand(subject.rok)]}). Rok budowy znamy dla ${known} z ${sc.length} porównań; pozostałe mają niższą wagę, ale nie są odrzucone.`);
   } else unused.push('rok budowy (nie podano)');
-  if (subject.standard) unused.push('standard wykończenia (RCN go nie zawiera)');
+  const korStd = opts.bezStandardu ? null : STANDARD_SPRZ[subject.standard] || null;   // opts.bezStandardu: tylko testy
   if (subject.meble != null) unused.push('wyposażenie (RCN go nie zawiera)');
   const ce = [];
   if (!subLL) ce.push('brak współrzędnych podmiotu');
   const r = summarize(sc, subject, 'Średnia cena podobnych nieruchomości', { notes, unused, confExtra: ce });
   if (r.ok) { r.subLL = subLL; r.llKind = llKind; r.window = win; if (r_g != null) r.timeAdj = r_g; }
+  if (r.ok && korStd && korStd.k) {   // standard mieszkania: akty go nie podają, więc korekta względem przeciętnego stanu na rynku (zmierzona na ofertach sprzedaży)
+    const f = 1 + korStd.k; for (const o of [r.total, r.pm2]) for (const key of ['lo', 'mid', 'hi']) o[key] *= f;
+    r.standardKor = korStd.k;
+    r.notes.push(`Standard „${korStd.n}”: ${korStd.k >= 0 ? '+' : '−'}${Math.abs(korStd.k * 100).toFixed(0)}% względem przeciętnego stanu mieszkań na rynku. Zmierzone na ${korStd.z} (ceny ofertowe, przy tym samym położeniu, metrażu, wieku budynku i piętrze).`);
+  }
   return kalibruj(r, subject, opts);
 }
 
