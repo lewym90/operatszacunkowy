@@ -762,10 +762,17 @@ const innePath = url => url.replace(/[^/]*$/, 'rcn_inne.json');   // (Lublin) dl
 // Automatyczna aktualizacja RCN: serwer odświeża pliki codziennie i zapisuje mały rcn_meta.json z wersjami danych (mieszkania i lokale + domy, obiekty, grunty).
 // Każde urządzenie sprawdza ten mały plik (przy starcie, po powrocie do aplikacji, co kilka godzin) i pobiera duże pliki tylko gdy wersja się zmieniła.
 let rcnBusy = false;
+// W programie biura pierwsze dane przychodzą zwykle już po wyświetleniu ekranu: odświeżamy go (wpisane w formularz wartości zostają).
+function poPierwszychDanych() {
+  const wid = location.hash.replace(/^#\/?/, '').split('/')[0] || 'wycena';
+  if (document.querySelector('#sheet.open') || !['wycena', 'rynek', 'mapa'].includes(wid)) return;
+  const v = $('#view'); if (wid === 'wycena' && v && $('#f', v)) readForm(v);
+  render();
+}
 async function checkRcn(force) {
   const url = OB.url(OBK_, 'rcn', S.ust.rcnUrl), ob = OBK_; if (!url || rcnBusy || S.safe) return;
   if (!force && S.rcn && S.rcnInne) { if (navigator.connection?.saveData) return; if (Date.now() - (await store.get(K('rcncheck'), 0)) < 3 * 3600e3) return; }
-  rcnBusy = true;
+  rcnBusy = true; const bylyDane = S.tx.length > 0;
   try {
     const r = await fetch(OB.url(ob, 'meta', S.ust.rcnUrl), { cache: 'no-store' });
     if (!r.ok) throw new Error('serwer nie ma jeszcze pliku z wersją danych (HTTP ' + r.status + ')');
@@ -778,11 +785,9 @@ async function checkRcn(force) {
     if (needB) { const f = await fetch(OB.url(ob, 'inne', S.ust.rcnUrl), { cache: 'no-store' }); if (!f.ok) throw new Error('domy i grunty: HTTP ' + f.status); const j = await f.json(); if (ob !== OBK_) return; await setRcnInne(j, true); }
     const d = S.tx.length + S.inne.length - before;
     toast(`Dane RCN zaktualizowane: ${fmt(S.rcn.meta.rekordow)} lokali${S.rcnInne ? ' + ' + fmt(S.rcnInne.meta.rekordow) + ' domów, obiektów i gruntów' : ''} (${d >= 0 ? '+' : ''}${fmt(d)} użytecznych)`);
-    const wid = location.hash.replace(/^#\/?/, '').split('/')[0] || (MA ? 'wycena' : 'start');
-    if (['dane', 'rynek', 'mapa'].includes(wid)) render();
-    else if (wid === 'wycena' && !document.querySelector('#sheet.open')) { const v = $('#view'); if (v && $('#f', v)) readForm(v); render(); }   // dane doszły po wyświetleniu formularza: wpisane wartości zostają
+    if (location.hash.replace(/^#\/?/, '').split('/')[0] === 'dane') render();
   } catch (e) { if (force) toast('RCN: ' + e.message); }
-  finally { rcnBusy = false; }
+  finally { rcnBusy = false; if (MA && S.tx.length && !bylyDane) poPierwszychDanych(); }
 }
 function offerSummary(found) {
   const have = new Set(wszystkie().map(offerKey)); const seen = new Set(); let neu = [], dup = 0;
