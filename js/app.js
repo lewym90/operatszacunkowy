@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.33.0';
+const VERSION = '1.33.1';
 // Wbudowanie w program biura Moja Agencja: strona programu ustawia window.AM_MA przed startem aplikacji
 // ({ rcnUrl, sync: { url, key }, ust: { biuro, agent, tel, email, www, logo } }). Wtedy dane RCN i synchronizacja działają same,
 // dane biura w raporcie biorą się z programu, a menu, Start, Ustawienia i teczki należą do programu. Bez AM_MA aplikacja działa jak dotąd.
@@ -84,7 +84,7 @@ const DEF_UST = JSON.stringify(S.ust);
 // więc samodzielna aplikacja (wspólne ustawienia przez synchronizację) zachowuje swoje.
 const MA_UST = MA ? { ...(MA.ust || {}), ...(MA.rcnUrl ? { rcnUrl: MA.rcnUrl } : {}) } : {};
 let ustPrzed = {};
-function nalozMA() { if (!MA) return; for (const k of Object.keys(MA_UST)) { if (MA_UST[k] == null || MA_UST[k] === '') continue; if (S.ust[k] !== MA_UST[k]) ustPrzed[k] = S.ust[k]; S.ust[k] = MA_UST[k]; } }
+function nalozMA() { if (!MA) return; for (const k of Object.keys(MA_UST)) { if (MA_UST[k] == null) continue; if (S.ust[k] !== MA_UST[k]) ustPrzed[k] = S.ust[k]; S.ust[k] = MA_UST[k]; } }
 const ustZapis = () => MA ? { ...S.ust, ...ustPrzed } : S.ust;
 const raw = {
   offers: () => store.set('offers', wszystkie()), wlasne: () => store.set('wlasne', S.wlasne), budynki: () => store.set('budynki', S.budynki), wyceny: () => store.set('wyceny', S.wyceny), teczki: () => store.set('teczki', S.teczki), dokumenty: () => store.set('dokumenty', S.dokumenty), ust: () => store.set('ust', ustZapis()),
@@ -218,7 +218,7 @@ function viewStart() {
   <div class="skyline" aria-hidden="true"><img src="img/panorama.webp" alt=""></div>`;
   return [html, v => {
     $$('[data-tile]', v).forEach(b => b.onclick = () => { const k = b.dataset.tile;
-      if (k === 'sale' || k === 'rent') { S.form.tryb = k === 'sale' ? 'sprzedaz' : 'najem'; S.form.oferta = null; go('#/wycena'); } else if (k === 'tec') { S.histTab = 'teczki'; go('#/historia'); } else go(k); });
+      if (k === 'sale' || k === 'rent') { S.form.tryb = k === 'sale' ? 'sprzedaz' : 'najem'; S.form.oferta = null; S.form.foto = null; S.form.parkingKwota = null; go('#/wycena'); } else if (k === 'tec') { S.histTab = 'teczki'; go('#/historia'); } else go(k); });
     $('[data-act="bell"]', v).onclick = () => { S.histTab = 'zadania'; go('#/historia'); };
     $$('[data-ob]', v).forEach(b => b.onclick = () => setObszar(b.dataset.ob));
     const paint = m => { if (!m) return; const a = $('#hs-m', v), b = $('#hs-y', v); if (a) a.textContent = fmt(m.med); if (b && m.yoy != null) b.textContent = plPct(m.yoy); const r = $('[data-tile="#/rynek"] small', v); if (r && m.yoy != null) r.textContent = plPct(m.yoy) + ' rok do roku'; };
@@ -321,6 +321,7 @@ function readForm(v) {
 function submitForm() {
   const c = computeEntry(S.form); if (c.err) return toast(c.err);
   if (S.form.oferta) c.entry.oferta = S.form.oferta;
+  if (S.form.foto) c.entry.foto = S.form.foto;
   S.last[S.form.tryb] = c.entry; store.set('last', S.last); go('#/wynik/' + S.form.tryb);
 }
 // Liczy wycenę z danych formularza. Używane przez formularz i przez pełną analizę z teczki.
@@ -336,6 +337,7 @@ function computeEntry(f) {
   if (f.tryb === 'najem' && flat && !S.offers.length && !(S.wlasne || []).length) return { err: 'Najpierw zaimportuj oferty najmu (zakładka Dane)' };
   const subj = { ...subjObszar(f), tryb: f.tryb, kat, pod: f.pod || null, dzm2, ulica: f.ulica, nr: f.nr, dzielnica: f.dzielnica, m2, pokoje: flat ? f.pokoje : null, pietro: flat ? f.pietro : null, rok: ['mieszkanie', 'dom', 'obiekt'].includes(kat) ? rok : null, rynek: f.rynek || null, standard: f.standard || null, meble: f.meble === '' ? null : f.meble,
     parking: f.tryb === 'najem' && flat ? (f.parking || 'brak') : null,
+    parkingKwota: f.tryb === 'najem' && flat && f.parking === 'osobno' && f.parkingKwota > 0 ? f.parkingKwota : null,
     attrs: f.tryb === 'najem' && flat ? { ...Object.fromEntries(ATTRS.filter(a => a[0] !== 'meble' && a[0] !== 'garaz').map(([k]) => [k, (f.ud || []).includes(k) ? 1 : 0])), garaz: f.parking === 'wliczony' ? 1 : 0 } : null };
   let dzNote = null;
   if (f.tryb === 'najem' && flat && subj.ulica) {
@@ -382,7 +384,7 @@ function viewWynik(p) {
   }
   const lo = roundTo(r.total.lo, step), hi = roundTo(r.total.hi, step), mid = roundTo(r.total.mid, step);
   const pm = r.comps.map(c => c.pm2), dMin = Math.min(...pm, r.pm2.lo), dMax = Math.max(...pm, r.pm2.hi), span = (dMax - dMin) || 1, X = v => ((v - dMin) / span * 100).toFixed(2);
-  const srodek = roundTo(srodekR(r), step), foto = (e.teczka && (S.foto[e.teczka] || [])[0]) || katImg(s.kat), podM2 = s.m2 > 0 ? srodek / s.m2 : null;
+  const srodek = roundTo(srodekR(r), step), foto = e.foto || (e.teczka && (S.foto[e.teczka] || [])[0]) || katImg(s.kat), podM2 = s.m2 > 0 ? srodek / s.m2 : null;
   html += `${foto ? `<img class="res-foto" src="${foto}" alt="">` : ''}<div class="res-addr"><b>${esc([s.ulica, s.nr].filter(Boolean).join(' ') || s.dzielnica || 'Nieruchomość')}${s.ulica ? ', ' + esc(s.miasto || 'Lublin') : ''}</b><span>${esc(subjLine(s))}</span></div>
   <div class="card hero"><div class="lbl">${esc(NAZWA_WYNIKU[r.label] || r.label)}</div>
     <div class="big gold"><span data-cu="${srodek}">${fmt(srodek)}</span> zł</div>
@@ -415,7 +417,7 @@ function viewWynik(p) {
   }
   if (!sale) {
     const ls = S.last.sprzedaz, y = ls && ls.res.ok && normStreet(ls.subj.ulica) === normStreet(s.ulica) && ls.subj.m2 === s.m2 ? grossYield(ls.res, r) : null;
-    if (s.parking === 'osobno') html += `<div class="card"><div class="eyebrow">Parking płatny osobno</div>${r.parking && r.parking.ok ? `<div class="kv"><span>Typowo miesięcznie</span><b>${fmt(roundTo(r.parking.lo, 10))} – ${fmt(roundTo(r.parking.hi, 10))} zł</b></div><div class="kv"><span>Mediana</span><b>${fmt(roundTo(r.parking.mid, 10))} zł</b></div><p class="tiny muted" style="margin:8px 0 0">Z ${r.parking.n} ofert, w których ogłoszenie podaje osobną opłatę. Dolicz do czynszu za mieszkanie.</p>` : `<p class="small muted" style="margin:0">Za mało ofert z podaną opłatą za parking (${r.parking ? r.parking.n : 0} z wymaganych 5). Kwotę ustal z właścicielem.</p>`}</div>`;
+    if (s.parking === 'osobno') html += `<div class="card"><div class="eyebrow">Parking płatny osobno</div>${r.parking && r.parking.ok ? `${s.parkingKwota ? `<div class="kv"><span>W tej ofercie</span><b>${fmt(s.parkingKwota)} zł</b></div>` : ''}<div class="kv"><span>Średnio w okolicy</span><b>${fmt(roundTo(r.parking.mid, 10))} zł</b></div><div class="kv"><span>Zwykle</span><b>${fmt(roundTo(r.parking.lo, 10))} – ${fmt(roundTo(r.parking.hi, 10))} zł</b></div><p class="tiny muted" style="margin:8px 0 0">Z ${r.parking.n} ofert, w których ogłoszenie podaje osobną opłatę. Dolicz do czynszu za mieszkanie.</p>` : `${s.parkingKwota ? `<div class="kv"><span>W tej ofercie</span><b>${fmt(s.parkingKwota)} zł</b></div>` : ''}<p class="small muted" style="margin:${s.parkingKwota ? '8px 0 0' : '0'}">Za mało ofert z podaną opłatą za parking (${r.parking ? r.parking.n : 0} z wymaganych 5), żeby podać średnią w okolicy.${s.parkingKwota ? '' : ' Kwotę ustal z właścicielem.'}</p>`}</div>`;
     if (r.adminTotal) html += `<div class="card"><div class="kv"><span>Czynsz administracyjny (mediana)</span><b>ok. ${fmt(roundTo(r.adminTotal, 10))} zł</b></div></div>`;
     if (y) html += `<div class="card"><div class="eyebrow">Rentowność brutto (orientacyjnie)</div><h3>${y.lo.toFixed(1)}% – ${y.hi.toFixed(1)}%</h3><p class="small muted">Roczny najem do wartości, z dwóch niezależnych analiz. Bez podatków i kosztów.</p></div>`;
   } else html += `<div class="card"><div class="kv"><span>Źródło</span><b>RCN (akty notarialne)</b></div><div class="kv"><span>Okno czasu</span><b>ostatnie ${r.window || 3} lat</b></div></div>`;
@@ -1024,7 +1026,7 @@ function viewTeczka(id) {
     drawDiff();
     $('[data-act="pelna"]', v).onclick = async ev => { const b = ev.currentTarget; b.disabled = true; b.textContent = 'Analizuję…'; await new Promise(r => setTimeout(r, 30)); let err = null; try { err = await fullAnalysis(t); } catch (x) { err = 'Analiza nie powiodła się: ' + x.message; }
       const tu = location.hash === '#/teczka/' + t.id; if (err) { toast(err); if (b.isConnected) { b.disabled = false; b.textContent = 'Pełna analiza nieruchomości'; } } else if (tu) go('#/analiza/' + t.id); else toast('Pełna analiza gotowa: ' + tName(t)); };
-    const prefill = tryb => { Object.assign(S.form, { tryb, kat: t.kat || 'mieszkanie', ulica: t.ulica || '', nr: t.nr || '', dzielnica: t.dzielnica || '', m2: t.m2 ? String(t.m2) : '', pokoje: t.pokoje === '' ? S.form.pokoje : t.pokoje, pietro: t.pietro === '' ? null : t.pietro, rok: t.rok ? String(t.rok) : '', oferta: null }); S.teczkaNext = t.id; go('#/wycena'); };
+    const prefill = tryb => { Object.assign(S.form, { tryb, kat: t.kat || 'mieszkanie', ulica: t.ulica || '', nr: t.nr || '', dzielnica: t.dzielnica || '', m2: t.m2 ? String(t.m2) : '', pokoje: t.pokoje === '' ? S.form.pokoje : t.pokoje, pietro: t.pietro === '' ? null : t.pietro, rok: t.rok ? String(t.rok) : '', oferta: null, foto: null, parkingKwota: null }); S.teczkaNext = t.id; go('#/wycena'); };
     $('[data-act="w-sale"]', v).onclick = () => prefill('sprzedaz'); $('[data-act="w-rent"]', v).onclick = () => prefill('najem');
     const tph = $('#tph', v); $('[data-act="addph"]', v).onclick = () => tph.click();
     tph.onchange = async () => { const list = (S.foto[id] || []).slice(); for (const f of [...tph.files]) { if (list.length >= 12) { toast('Najwyżej 12 zdjęć w teczce'); break; } try { list.push(await resizePhoto(f)); } catch { toast('Nie udało się wczytać zdjęcia'); } } S.foto[id] = list; await store.set('foto', S.foto); render(); };
@@ -1063,7 +1065,7 @@ function viewOgledziny(p) {
     return [html, v => {
       $('[data-back]', v).onclick = () => go(o.done ? '#/teczka/' + id : '#/ogledziny/' + id);
       const z = $('[data-act="zap"]', v); if (z) z.onclick = () => { o.done = true; o.w = ocen(o, kat); o.ts = Date.now(); t.ts = Date.now(); save.teczki(); toast('Zapisano w teczce'); go('#/teczka/' + id); };
-      const u = $('[data-act="uzyj"]', v); if (u) u.onclick = () => { Object.assign(S.form, { tryb: S.form.tryb, kat, ulica: t.ulica || '', nr: t.nr || '', dzielnica: t.dzielnica || '', m2: t.m2 ? String(t.m2) : '', pokoje: t.pokoje === '' || t.pokoje == null ? S.form.pokoje : t.pokoje, pietro: t.pietro === '' ? null : t.pietro, rok: t.rok ? String(t.rok) : '', standard: STD, oferta: null }); S.teczkaNext = id; toast('Standard wpisany do formularza'); go('#/wycena'); };
+      const u = $('[data-act="uzyj"]', v); if (u) u.onclick = () => { Object.assign(S.form, { tryb: S.form.tryb, kat, ulica: t.ulica || '', nr: t.nr || '', dzielnica: t.dzielnica || '', m2: t.m2 ? String(t.m2) : '', pokoje: t.pokoje === '' || t.pokoje == null ? S.form.pokoje : t.pokoje, pietro: t.pietro === '' ? null : t.pietro, rok: t.rok ? String(t.rok) : '', standard: STD, oferta: null, foto: null, parkingKwota: null }); S.teczkaNext = id; toast('Standard wpisany do formularza'); go('#/wycena'); };
       $('[data-act="pop"]', v).onclick = () => { o.done = false; delete o.w; t.ts = Date.now(); save.teczki(); go('#/ogledziny/' + id); };
       $('[data-act="del"]', v).onclick = () => { if (!confirm('Usunąć te oględziny?')) return; t.ogledziny = lst.filter(x => x !== o); t.ts = Date.now(); save.teczki(); go('#/teczka/' + id); };
     }];
