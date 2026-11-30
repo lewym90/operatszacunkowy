@@ -1393,7 +1393,7 @@ const zl = n => fmt(n) + ' zł', pct1 = x => (x < 0 ? '−' : '') + Math.abs(x).
 function viewKalkulator() {
   const I = S.invest, f = (k, l, ph = '', hint = '') => `<label class="field"><span>${l}</span><input class="in" data-iv="${k}" inputmode="decimal" value="${I[k] ?? ''}" placeholder="${ph}">${hint ? `<small class="tiny muted">${hint}</small>` : ''}</label>`;
   const ls1 = S.last.sprzedaz?.res?.ok ? S.last.sprzedaz : null, ln = S.last.najem?.res?.ok ? S.last.najem : null;
-  const html = head('Kalkulator inwestycyjny', 'Zwrot z inwestycji w najem', true) + `
+  const html = head('Kalkulator inwestycyjny', 'Zwrot z inwestycji w najem', !MA) + `
   ${ls1 || ln ? `<div class="card"><div class="eyebrow">Z ostatnich analiz</div><div class="row">${ls1 ? `<button class="btn ghost" data-act="from-s">Cena: ${fmt(midRange(ls1).mid)} zł</button>` : ''}${ln ? `<button class="btn ghost" data-act="from-n">Czynsz: ${fmt(midRange(ln).mid)} zł</button>` : ''}</div></div>` : ''}
   <div id="ikpi"></div>
   <div class="card"><div class="eyebrow">Zakup</div>${f('cena', 'Cena zakupu (zł)', 'np. 500000')}
@@ -1406,7 +1406,7 @@ function viewKalkulator() {
   <div class="card"><div class="eyebrow">Horyzont inwestycji</div>${f('okres', 'Okres inwestycji (lata)', '10')}${f('wzrost', 'Zmiana wartości (% rocznie)', '0', 'Puste: sprzedaż po cenie zakupu. Bez założonego wzrostu.')}${f('wzrostCz', 'Zmiana czynszu i kosztów (% rocznie)', '0')}${f('koszSprz', 'Koszty sprzedaży (% ceny)', '0', 'Prowizja i inne koszty przy sprzedaży.')}${f('dyskonto', 'Stopa dyskontowa do NPV (%)', 'puste = bez NPV', 'Zwrot, jakiego wymagasz od tych pieniędzy.')}</div>
   <div id="ihold"></div><div id="ires"></div>`;
   return [html, v => {
-    $('[data-back]', v).onclick = () => history.length > 1 ? history.back() : go('#/rynek');
+    const bk = $('[data-back]', v); if (bk) bk.onclick = () => history.length > 1 ? history.back() : go('#/rynek');
     const num = s => { const n = parseFloat(String(s).replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) ? n : ''; };
     const calc = () => {
       ls.set('am-invest', JSON.stringify(I)); $('#taxnote', v).textContent = TAX[I.podatek].n + '. Bez składki zdrowotnej, ulg i kwoty wolnej; to wskazówka, nie porada podatkowa.';
