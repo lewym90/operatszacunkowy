@@ -98,7 +98,7 @@ export async function buildReport(e, ust, opts = {}) {
   text(sale ? `Kwota to średnia z cen, za które sprzedawano w okolicy ${KN} podobne do tej nieruchomości pod względem położenia, wielkości i rodzaju.`
     : `Kwota to średnia z czynszów najmu podobnych nieruchomości w okolicy, o zbliżonej wielkości, położeniu i rodzaju.`, 25, C.ink2); y += 8;
   if (!sale && r.adminTotal) { text(`Czynsz administracyjny w podobnych mieszkaniach wynosi zwykle ok. ${money(round(r.adminTotal, 10))} zł miesięcznie i jest płatny dodatkowo.`, 25, C.ink2); y += 8; }
-  if (!sale && s.parking === 'osobno') { text(r.parking && r.parking.ok ? `Miejsce parkingowe lub garaż płatne osobno: zwykle ${money(round(r.parking.lo, 10))} – ${money(round(r.parking.hi, 10))} zł miesięcznie.` : 'Miejsce parkingowe lub garaż płatne osobno, poza podanym czynszem.', 25, C.ink2); y += 8; }
+  if (!sale && s.parking === 'osobno') { text(r.parking && r.parking.ok ? `Miejsce parkingowe lub garaż płatne osobno: średnio ok. ${money(round(r.parking.mid, 10))} zł miesięcznie.` : 'Miejsce parkingowe lub garaż płatne osobno, poza podanym czynszem.', 25, C.ink2); y += 8; }
   y += 18;
   // dodatek: najbliższe okolice
   if (opts.okolica && opts.okolica.length) {

@@ -11,5 +11,7 @@ export function daneZAdresu(hash) {
   const pk = cal('pokoje', 1, 8); if (pk != null) f.pokoje = pk;
   // numer oferty w programie, z którego otwarto wycenę (raport PDF można do niej dołączyć)
   const of = t('oferta'); f.oferta = /^\d{1,9}$/.test(of) ? +of : null;
+  // zdjęcie oferty z programu: tylko adres na tym samym serwerze (bez innych domen)
+  const fo = (q.get('foto') || '').trim(); f.foto = /^\/(?!\/)[\w\-./%]{1,300}$/.test(fo) && !fo.includes('..') ? fo : null;
   return f;
 }
