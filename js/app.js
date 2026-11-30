@@ -16,7 +16,12 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.32.0';
+const VERSION = '1.33.0';
+// Wbudowanie w program biura Moja Agencja: strona programu ustawia window.AM_MA przed startem aplikacji
+// ({ rcnUrl, sync: { url, key }, ust: { biuro, agent, tel, email, www, logo } }). Wtedy dane RCN i synchronizacja działają same,
+// dane biura w raporcie biorą się z programu, a menu, Start, Ustawienia i teczki należą do programu. Bez AM_MA aplikacja działa jak dotąd.
+const MA = globalThis.AM_MA && typeof globalThis.AM_MA === 'object' ? globalThis.AM_MA : null;
+if (MA) document.documentElement.classList.add('w-programie');
 const S = { wlasne: [], teczki: [], foto: {}, dokumenty: [],
   offers: [], poza: [], katy: [], sprz: [], rcn: null, rcnInne: null, tx: [], inne: [], pool: [], stats: {}, streets: [], budynki: {}, wyceny: [], last: {},
   ust: { biuro: 'AM Nieruchomości', haslo: 'Sprawdzone do końca.', agent: '', tel: '', email: '', www: '', rcnUrl: '' },
@@ -57,14 +62,14 @@ armBoot();
 addEventListener('pagehide', () => ls.del(BOOT)); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ls.del(BOOT); });
 // Obszar inny niż Lublin bez ofert najmu: informacja tylko w aplikacji, nigdy w raporcie dla klienta (sprzedaż sprawdzona testem 26.11.2026)
 const testBanner = () => OBK_ !== 'lublin' && S.offers.length < 50 ? `<div class="banner warn"><span>!</span><span>${OBJ().pelna}: brak jeszcze ofert najmu z tego obszaru (zbierzesz je w Danych: „Zbierz oferty teraz”), więc analiza czynszów i rentowność jeszcze nie działają. Analiza cen sprzedaży korzysta z pełnych danych RCN i jest sprawdzona na krakowskich transakcjach.</span></div>` : '';
-const safeBanner = () => testBanner() + (S.safe ? '<div class="banner warn"><span>!</span><span>Poprzednie uruchomienie aplikacji nie zakończyło się poprawnie, więc dane RCN (transakcje) nie zostały wczytane. <button class="chip" data-act="safeoff" style="margin-top:8px">Wczytaj dane RCN</button></span></div>' : '');
+const safeBanner = (tuTez = true) => (!MA || tuTez ? testBanner() : '') + (S.safe ? '<div class="banner warn"><span>!</span><span>Poprzednie uruchomienie aplikacji nie zakończyło się poprawnie, więc dane RCN (transakcje) nie zostały wczytane. <button class="chip" data-act="safeoff" style="margin-top:8px">Wczytaj dane RCN</button></span></div>' : '');
 async function safeOff() { S.safe = false; armBoot(); S.rcn = await store.get(K('rcn'), null); S.rcnInne = await store.get(K('rcnInne'), null); setTx(); render(); checkRcn(); }
 document.addEventListener('click', e => { if (e.target.closest('[data-act="safeoff"]')) safeOff(); });
 async function load() {
   { const o = await store.get('obszar', null); OBK_ = OB.LISTA.includes(o) ? o : OB.DOMYSLNY; S.obWybrany = !OB.WYBOR || OB.LISTA.includes(o); }
   S.wlasne = await store.get('wlasne', []); podziel(await store.get('offers', [])); S.budynki = await store.get('budynki', {}); S.wyceny = await store.get('wyceny', []); S.teczki = await store.get('teczki', []); S.dokumenty = await store.get('dokumenty', []); S.foto = await store.get('foto', {});
   { const m = {}; let ch = false; for (const [k, v] of Object.entries(S.budynki)) { const nk = /^[a-z]+:/.test(k) ? k : migrateAddrKey(k); if (nk !== k) ch = true; m[nk] = v; } if (ch) { S.budynki = m; store.set('budynki', m); } }
-  S.ust = { ...S.ust, ...(await store.get('ust', {})) }; S.rcn = S.safe ? null : await store.get(K('rcn'), null); S.rcnInne = S.safe ? null : await store.get(K('rcnInne'), null); setTx();
+  S.ust = { ...S.ust, ...(await store.get('ust', {})) }; nalozMA(); S.rcn = S.safe ? null : await store.get(K('rcn'), null); S.rcnInne = S.safe ? null : await store.get(K('rcnInne'), null); setTx();
 }
 // Surowe wiersze RCN zwalniamy po przeliczeniu (zostają w bazie urządzenia): w pamięci były podwójnie, a duże zużycie sprawia, że iPhone szybciej zamyka aplikację w tle.
 function setTx() {
@@ -75,8 +80,14 @@ function setTx() {
   S.streets = [...new Set(S.pool.map(t => t.ulica).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
 }
 const DEF_UST = JSON.stringify(S.ust);
+// W programie biura: adres danych i dane biura z programu, tylko w pamięci. Na serwer i do pamięci urządzenia idą wartości sprzed nałożenia,
+// więc samodzielna aplikacja (wspólne ustawienia przez synchronizację) zachowuje swoje.
+const MA_UST = MA ? { ...(MA.ust || {}), ...(MA.rcnUrl ? { rcnUrl: MA.rcnUrl } : {}) } : {};
+let ustPrzed = {};
+function nalozMA() { if (!MA) return; for (const k of Object.keys(MA_UST)) { if (MA_UST[k] == null || MA_UST[k] === '') continue; if (S.ust[k] !== MA_UST[k]) ustPrzed[k] = S.ust[k]; S.ust[k] = MA_UST[k]; } }
+const ustZapis = () => MA ? { ...S.ust, ...ustPrzed } : S.ust;
 const raw = {
-  offers: () => store.set('offers', wszystkie()), wlasne: () => store.set('wlasne', S.wlasne), budynki: () => store.set('budynki', S.budynki), wyceny: () => store.set('wyceny', S.wyceny), teczki: () => store.set('teczki', S.teczki), dokumenty: () => store.set('dokumenty', S.dokumenty), ust: () => store.set('ust', S.ust),
+  offers: () => store.set('offers', wszystkie()), wlasne: () => store.set('wlasne', S.wlasne), budynki: () => store.set('budynki', S.budynki), wyceny: () => store.set('wyceny', S.wyceny), teczki: () => store.set('teczki', S.teczki), dokumenty: () => store.set('dokumenty', S.dokumenty), ust: () => store.set('ust', ustZapis()),
 };
 // każdy zapis lokalny uruchamia (z opóźnieniem) synchronizację z serwerem, jeśli urządzenie jest połączone
 const save = Object.fromEntries(Object.entries(raw).map(([k, f]) => [k, () => { const r = f(); sync.schedule(); return r; }]));
@@ -90,7 +101,7 @@ const adapters = {
   dokumenty: { read: () => S.dokumenty.map(d => [d.id, d]), apply: (u, d) => { const m = byId(S.dokumenty); u.forEach(([id, x]) => m.set(id, x)); d.forEach(id => m.delete(id)); S.dokumenty = [...m.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0)); raw.dokumenty(); } },
   teczki: { read: () => S.teczki.map(t => [t.id, t]), apply: (u, d) => { const m = byId(S.teczki); u.forEach(([id, x]) => m.set(id, x)); d.forEach(id => m.delete(id)); S.teczki = [...m.values()]; raw.teczki(); } },
   budynki: { read: () => Object.entries(S.budynki), apply: (u, d) => { u.forEach(([k, v]) => { S.budynki[k] = v; }); d.forEach(k => { delete S.budynki[k]; }); raw.budynki(); } },
-  ust: { read: () => [['ust', S.ust]], apply: u => { u.forEach(([, v]) => { S.ust = { ...S.ust, ...v }; }); raw.ust(); }, pristine: (id, d) => JSON.stringify(d) === DEF_UST },
+  ust: { read: () => [['ust', ustZapis()]], apply: u => { u.forEach(([, v]) => { ustPrzed = {}; S.ust = { ...S.ust, ...v }; nalozMA(); }); raw.ust(); }, pristine: (id, d) => JSON.stringify(d) === DEF_UST },
 };
 let syncOn = false;
 const sync = createSync({ kv: store, adapters,
@@ -114,7 +125,10 @@ function menuSheet() {
   const n = remindN();
   openSheet(`<div class="eyebrow">Więcej</div><div class="menu-list">${MENU.map(([k, l, ic]) => `<a href="#/${k}" class="menu-it">${ICON[ic]}<span>${l}</span>${k === 'historia' && n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}</div>`, p => $$('a', p).forEach(a => a.addEventListener('click', closeSheet)));
 }
+// Zakładki w programie biura (program pokazuje je pod tytułem, jak w innych działach; „Ocena standardu” dokłada program).
+const TABS_MA = [['wycena', 'Analiza'], ['rynek', 'Rynek'], ['mapa', 'Mapa'], ['oferty', 'Oferty na rynku'], ['kalkulator', 'Kalkulator'], ['historia', 'Zapisane analizy'], ['dane', 'Dane']];
 function tabs(active) {
+  if (MA) { $('#tabs').innerHTML = '<div class="in-tabs">' + TABS_MA.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}"><span>${l}</span></a>`).join('') + '</div>'; return; }
   const n = remindN();
   $('#tabs').innerHTML = '<div class="in-tabs"><div class="brand"><img src="icons/logo-am.png" alt=""><b>ANALIZA CEN AM</b><span>AM Nieruchomości</span></div>' + TABS.map(([k, l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}${MAIN.includes(k) ? '' : ' xtra'}">${ICON[k]}${k === 'historia' && n ? `<i class="nb">${n}</i>` : ''}<span>${l}</span></a>`).join('')
     + `<button type="button" class="more ${MAIN.includes(active) ? '' : 'on'}" data-menu aria-label="Więcej">${ICON.wiecej}${n ? `<i class="nb">${n}</i>` : ''}<span>Więcej</span></button></div>`;
@@ -127,11 +141,15 @@ function przyjmijDane() {
 }
 function render() {
   przyjmijDane();
-  const h = location.hash.replace(/^#\/?/, '') || 'start', p = h.split('/');
+  let h = location.hash.replace(/^#\/?/, '') || 'start';
+  // W programie biura nie ma Startu ani Ustawień: menu i ustawienia są w programie, start to analiza cen.
+  if (MA && /^(start|ust)(\/|$)/.test(h)) { h = h.startsWith('ust') ? 'dane' : 'wycena'; history.replaceState(null, '', location.pathname + location.search + '#/' + h); }
+  const p = h.split('/');
   let html = '', mount = null, tab = p[0];
   closeSheet(); if (mapCtl) { try { mapCtl.destroy(); } catch { } mapCtl = null; }
   if (p[0] === 'start') [html, mount] = viewStart();
   else if (p[0] === 'raporty') { tab = 'historia'; [html, mount] = viewRaporty(); }
+  else if (MA && p[0] === 'kalkulator') [html, mount] = viewKalkulator();
   else if (p[0] === 'mapa') [html, mount] = viewMapa();
   else if (p[0] === 'rynek') [html, mount] = viewRynek();
   else if (p[0] === 'kalkulator') { tab = 'rynek'; [html, mount] = viewKalkulator(); }
@@ -145,6 +163,7 @@ function render() {
   else if (p[0] === 'ust') [html, mount] = viewUst();
   else if (p[0] === 'wynik') { tab = 'wycena'; [html, mount] = viewWynik(p); }
   else if (p[0] === 'raport') { tab = 'wycena'; [html, mount] = viewRaport(p); }
+  else if (MA) { tab = 'wycena'; [html, mount] = viewWycena(); }
   else { tab = 'start'; [html, mount] = viewStart(); }
   const v = $('#view'); v.innerHTML = html; v.dataset.view = ['start', 'raporty', 'analiza', 'ogledziny', 'wycena', 'mapa', 'rynek', 'oferty', 'dane', 'historia', 'teczka', 'kalkulator', 'ust', 'wynik', 'raport'].includes(p[0]) ? p[0] : 'start';
   const topEl = v.querySelector(':scope > .top');   // reszta widoku w osobnym bloku: na szerokim ekranie układa się w kolumny
@@ -173,7 +192,8 @@ async function setObszar(k) {
   if (OBK_ === k && S.tx.length !== bylo && !document.querySelector('#sheet.open')) render();   // dane obszaru doszły po wyświetleniu ekranu
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-area]')) obszarSheet(false); });
-const head = (title, sub, back, line) => `<div class="top">${back ? `<button class="back" data-back aria-label="Wróć">${ICON.back}</button>` : `<button class="back burger" data-menu aria-label="Menu">${ICON.menu}</button>`}<div class="ttl"><h1>${title}</h1>${sub ? `<small class="${line ? 'line' : ''}">${sub}</small>` : ''}${obszPill()}</div><img class="mark" src="icons/logo-am.png" alt="AM Nieruchomości"></div>`;
+// W programie biura nagłówek ma budowę i klasy nagłówków programu (ten sam wygląd co w innych działach).
+const head = (title, sub, back, line) => MA ? `<header class="top naglowek-strony"><div>${back ? `<button type="button" class="powrot" data-back>${ICON.back}<span>Wróć</span></button>` : ''}<h1 class="zloty-tekst">${title}</h1>${sub ? `<p class="wyc">${sub}</p>` : ''}${OB.WYBOR ? obszPill() : ''}</div></header>` : `<div class="top">${back ? `<button class="back" data-back aria-label="Wróć">${ICON.back}</button>` : `<button class="back burger" data-menu aria-label="Menu">${ICON.menu}</button>`}<div class="ttl"><h1>${title}</h1>${sub ? `<small class="${line ? 'line' : ''}">${sub}</small>` : ''}${obszPill()}</div><img class="mark" src="icons/logo-am.png" alt="AM Nieruchomości"></div>`;
 
 /* ---------- START ---------- */
 const TILES = [['sale', 'Ceny sprzedaży', 'sprzedaz'], ['rent', 'Czynsze najmu', 'najem'], ['#/rynek', 'Rynek i trendy', 'rynek'], ['#/kalkulator', 'Kalkulator inwestycyjny', 'kalkulator'], ['#/mapa', 'Mapa transakcji', 'mapa'], ['#/oferty', 'Monitoring ofert', 'oferty'], ['tec', 'Teczki i CRM', 'teczki'], ['#/raporty', 'Raporty PDF', 'raporty']];
@@ -210,8 +230,11 @@ function viewRaporty() {
   const cur = ['sprzedaz', 'najem'].map(k => S.last[k]).filter(e => e && e.res.ok && !e.id), ok = S.wyceny.filter(e => e.res.ok);
   const row = (e, href) => { const s = e.subj, sale = s.tryb === 'sprzedaz', st = sale ? 1000 : 10; return `<a class="card" href="${href}" style="display:block;text-decoration:none;color:inherit"><div class="eyebrow">${sale ? 'Sprzedaż' : 'Najem'}${e.ts ? ' · ' + new Date(e.ts).toLocaleDateString('pl-PL') : ' · bieżąca analiza'}</div><h3>${fmt(roundTo(e.res.total.lo, st))} – ${fmt(roundTo(e.res.total.hi, st))} zł</h3><div class="muted small">${esc(subjLine(s))}</div></a>`; };
   const html = head('Raporty PDF', 'Raport powstaje z gotowej analizy', true) + (cur.length || ok.length ? cur.map(e => row(e, '#/raport/cur/' + e.subj.tryb)).join('') + ok.map(e => row(e, '#/raport/h/' + e.id)).join('') : '<div class="empty"><b>Brak analiz</b>Przeanalizuj ceny podobnych nieruchomości, a stąd przygotujesz dla niej raport PDF.</div><a class="btn" href="#/wycena" style="text-decoration:none">Nowa analiza</a>');
-  const docs = S.dokumenty, hist = docs.length ? `<div class="card"><div class="eyebrow">Wygenerowane dokumenty (${docs.length})</div>${docs.slice(0, 50).map(d => `<div class="kv"><span>${esc(d.no)} · ${esc(d.typ)}<br><small>${new Date(d.ts).toLocaleDateString('pl-PL')} · ${esc(d.opis || '')}</small></span>${d.wid && S.wyceny.some(w => w.id === d.wid) ? `<b><a class="clink" href="#/wynik/h/${esc(d.wid)}">analiza ↗</a></b>` : ''}</div>`).join('')}<p class="tiny muted" style="margin:8px 0 0">Plików PDF aplikacja nie przechowuje; tu zostaje numer i data.</p></div>` : '';
-  return [html + hist, v => { $('[data-back]', v).onclick = () => go('#/start'); }];
+  const hist = dokumentyHTML();
+  return [html + hist, v => { $('[data-back]', v).onclick = () => go(MA ? '#/historia' : '#/start'); }];
+}
+function dokumentyHTML() {
+  const docs = S.dokumenty; return docs.length ? `<div class="card"><div class="eyebrow">Wygenerowane dokumenty (${docs.length})</div>${docs.slice(0, 50).map(d => `<div class="kv"><span>${esc(d.no)} · ${esc(d.typ)}<br><small>${new Date(d.ts).toLocaleDateString('pl-PL')} · ${esc(d.opis || '')}</small></span>${d.wid && S.wyceny.some(w => w.id === d.wid) ? `<b><a class="clink" href="#/wynik/h/${esc(d.wid)}">analiza ↗</a></b>` : ''}</div>`).join('')}<p class="tiny muted" style="margin:8px 0 0">${MA ? 'Raport dołączony do oferty znajdziesz w jej dokumentach; tu zostaje numer i data.' : 'Plików PDF aplikacja nie przechowuje; tu zostaje numer i data.'}</p></div>` : '';
 }
 
 /* ---------- WYCENA (formularz) ---------- */
@@ -231,7 +254,7 @@ function viewWycena() {
   const stat = sale ? (S.pool.length ? `Baza RCN: ${fmt(S.pool.length)} transakcji${flat ? '' : `, w tym ${fmt(katN)} z kategorii „${KAT[kat].n}”`}` : '') : (S.offers.length ? `Baza ofert najmu: ${fmt(S.offers.length)}` : '');
   const chipsHTML = (name, opts, cur) => `<div class="chips" data-chips="${name}">${opts.map(([v, n]) => `<button type="button" class="chip ${cur === v ? 'on' : ''}" data-v="${v}">${n}</button>`).join('')}</div>`;
   const po = POD_OPT[kat];
-  const html = head(sale ? 'Analiza cen sprzedaży' : 'Analiza czynszu najmu') + safeBanner() + `
+  const html = head(sale ? 'Analiza cen sprzedaży' : 'Analiza czynszu najmu') + safeBanner(!sale) + `
   <div class="seg" data-v="${sale ? 0 : 1}"><i></i><button data-t="sprzedaz" class="${sale ? 'on' : ''}">Sprzedaż</button><button data-t="najem" class="${sale ? '' : 'on'}">Najem</button></div>
   ${katImg(kat) ? `<img class="res-foto sm" src="${katImg(kat)}" alt="">` : ''}<div class="field" style="margin-top:14px"><span>Rodzaj nieruchomości</span><div class="chips" data-katsel>${KAT_ORDER.filter(k => k !== 'zabudowana').map(k => `<button type="button" class="chip ${kat === k ? 'on' : ''}" data-v="${k}">${KAT[k].n}</button>`).join('')}</div></div>
   ${ready ? `<div class="banner"><span>◈</span><span>${stat}. Wynik zawsze jako przedział z oceną pewności.</span></div>`
@@ -403,7 +426,7 @@ function viewWynik(p) {
   ${ogledKarta(e)}<div id="okol"></div>
   <div class="row">${saved ? '' : '<button class="btn ghost" data-act="save">Zapisz do historii</button>'}<button class="btn" data-act="report">Raport dla klienta</button></div>
   <div class="gap"></div><button class="btn ghost" data-act="calc">Kalkulator inwestycyjny</button>
-  ${saved ? `<div class="gap"></div><button class="btn ghost" data-act="tec">${e.teczka && S.teczki.some(t => t.id === e.teczka) ? 'Teczka: ' + esc(tName(S.teczki.find(t => t.id === e.teczka))) : 'Dodaj do teczki nieruchomości'}</button>` : ''}
+  ${saved && !MA ? `<div class="gap"></div><button class="btn ghost" data-act="tec">${e.teczka && S.teczki.some(t => t.id === e.teczka) ? 'Teczka: ' + esc(tName(S.teczki.find(t => t.id === e.teczka))) : 'Dodaj do teczki nieruchomości'}</button>` : ''}
   ${saved ? `<div class="gap"></div><button class="btn ghost" data-act="real">${e.real ? 'Zmień cenę rzeczywistą' : 'Wpisz cenę rzeczywistą (do kontroli trafności)'}</button>` : ''}`;
   return [html, v => {
     $('[data-back]', v).onclick = () => (saved ? go('#/historia') : go('#/wycena'));
@@ -611,7 +634,7 @@ function viewOferty() {
   const f = S.of, st = statusFn();
   const chips = (key, opts) => `<div class="chips" data-of="${key}">${opts.map(([val, n]) => `<button type="button" class="chip ${String(f[key]) === String(val) ? 'on' : ''}" data-v="${val}">${n}</button>`).join('')}</div>`;
   const dz = [...new Set(S.offers.map(o => o.dzielnica).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
-  const html = head('Monitoring ofert', 'Ogłoszenia najmu w bazie') + safeBanner() + `
+  const html = head(MA ? 'Oferty na rynku' : 'Monitoring ofert', 'Ogłoszenia najmu w bazie') + safeBanner(false) + `
   <div class="card"><div id="of-filters">
     <div class="field"><span>Status</span>${chips('status', [['', 'Wszystkie'], ['zmiany', 'Zmiany cen'], ['nowe', 'Nowe ogłoszenia'], ['aktualne', 'Aktualne'], ['nieaktualne', 'Nieaktualne']])}</div>
     <div class="field"><span>Liczba pokoi</span>${chips('pokoje', [['', 'Wszystkie'], ['1', '1 pokój'], ['2', '2 pokoje'], ['3', '3 i więcej']])}</div>
@@ -655,7 +678,7 @@ function viewOferty() {
 function viewDane() {
   const n = S.offers.length, fl = S.offers.filter(o => o.flagi && o.flagi.length).length, off = S.offers.filter(o => o.wlaczone === false).length;
   const meta = S.rcn?.meta;
-  const html = head('Dane', 'Źródła i import') + safeBanner() + `
+  const html = head('Dane', MA ? 'Skąd analiza bierze ceny' : 'Źródła i import') + safeBanner() + (MA ? `<div class="card"><div class="eyebrow">Wspólne dane biura</div><p class="small muted" style="margin:0 0 10px">Transakcje, oferty z rynku i zapisane analizy program pobiera sam z serwera biura. Każde konto widzi te same dane.</p><div id="syncst" class="small"></div><div class="gap"></div><button class="btn ghost" data-act="synow">Pobierz najnowsze dane teraz</button></div>` : '') + `
   <div class="card"><div class="eyebrow">Oferty najmu</div><div class="kv"><span>W bazie</span><b>${fmt(n)}</b></div>${S.katy.length ? `<div class="kv"><span>Najem domów, lokali, hal, garaży</span><b>${fmt(S.katy.length)}</b></div>` : ''}${S.sprz.length ? `<div class="kv"><span>Oferty sprzedaży (osobno, poza analizami najmu)</span><b>${fmt(S.sprz.length)}</b></div>` : ''}${S.poza.length && OB.WYBOR ? `<div class="kv"><span>${OBK_ === 'lublin' ? 'Spoza Lublina' : 'Spoza obszaru ' + OBJ().pelna} (czekają, poza analizami)</span><b>${fmt(S.poza.length)}</b></div>` : ''}<div class="kv"><span>Podejrzane (pominięte)</span><b>${fl}</b></div><div class="kv"><span>Wyłączone ręcznie</span><b>${off}</b></div>
     <div class="gap"></div><button class="btn" data-act="pdf">Wgraj PDF z ofertami</button><div class="gap"></div><button class="btn ghost" data-act="paste">Wklej tekst ofert</button>
     <input type="file" id="fpdf" accept="application/pdf" multiple hidden>
@@ -666,9 +689,9 @@ function viewDane() {
     ${(S.wlasne || []).map(w => `<button class="off" data-own="${w.id}"><div><b>${esc([w.ulica, w.dzielnica].filter(Boolean).join(', ') || 'Najem')}</b></div><div class="p">${fmt(w.cena)} zł</div><div class="m">${w.m2} m² · ${w.pokoje} pok.${w.rok ? ' · rok ' + w.rok : ''}${w.standard ? ' · ' + ({ remont: 'do remontu', dobry: 'dobry', wysoki: 'wysoki' })[w.standard] : ''}${w.meble === 'tak' ? ' · meble' : ''}</div><div class="m" style="text-align:right">${fmt(w.cena / w.m2)} zł/m²</div></button>`).join('')}
     <div class="gap"></div><button class="btn" data-act="own">Dodaj umowę najmu</button>
     ${(S.wlasne || []).length ? '<div class="gap"></div><button class="btn ghost" data-act="ownchk">Sprawdź, jak analiza trafia w moje umowy</button><div id="ownchk" style="margin-top:10px"></div>' : ''}</div>
-  <div class="card"><div class="eyebrow">Transakcje (RCN)</div>${meta ? `<div class="kv"><span>Lokale (mieszkania, użytkowe, garaże): rekordów</span><b>${fmt(S.tx.length)}</b></div><div class="kv"><span>Domy, obiekty i grunty: transakcji</span><b>${fmt(S.inne.length)}</b></div><div class="kv"><span>Pobrano</span><b>${esc(meta.pobrano || '—')}</b></div><div class="kv"><span>Bez współrzędnych</span><b>${fmt((meta.bez_wspolrzednych ?? 0) + (S.rcnInne?.meta?.bez_wspolrzednych ?? 0))}</b></div>${katalogHTML()}${S.rcnInne ? '' : '<p class="tiny muted" style="margin:10px 0 0">Brak pliku z domami, obiektami i gruntami. Serwer przygotuje go przy najbliższym odświeżeniu; potem użyj „Sprawdź nowe dane teraz”.</p>'}` : '<p class="muted small" style="margin:0 0 10px">Brak danych. Wygeneruj plik skryptem na serwerze (tools/rcn_export.py) i wgraj poniżej.</p>'}
-    ${S.ust.rcnUrl ? '<div class="gap"></div><button class="btn ghost" data-act="rcncheck">Sprawdź nowe dane teraz</button><p class="tiny muted" style="margin:8px 0 0">Aplikacja sama sprawdza nowe dane przy każdym otwarciu (serwer odświeża je codziennie w nocy) i pobiera je na wszystkie urządzenia.</p>' : ''}<div class="gap"></div><label class="field"><span>Adres pliku z serwera</span><input class="in" id="rurl" value="${esc(S.ust.rcnUrl)}" placeholder="https://…/rcn_lublin.json"></label>
-    <button class="btn" data-act="rcnurl">Pobierz z serwera</button><div class="gap"></div><button class="btn ghost" data-act="rcnfile">Wczytaj plik JSON</button><input type="file" id="frcn" accept=".json,application/json" hidden></div>
+  <div class="card"><div class="eyebrow">Transakcje (RCN)</div>${meta ? `<div class="kv"><span>Lokale (mieszkania, użytkowe, garaże): rekordów</span><b>${fmt(S.tx.length)}</b></div><div class="kv"><span>Domy, obiekty i grunty: transakcji</span><b>${fmt(S.inne.length)}</b></div><div class="kv"><span>Pobrano</span><b>${esc(meta.pobrano || '—')}</b></div><div class="kv"><span>Bez współrzędnych</span><b>${fmt((meta.bez_wspolrzednych ?? 0) + (S.rcnInne?.meta?.bez_wspolrzednych ?? 0))}</b></div>${katalogHTML()}${S.rcnInne ? '' : '<p class="tiny muted" style="margin:10px 0 0">Brak pliku z domami, obiektami i gruntami. Serwer przygotuje go przy najbliższym odświeżeniu; potem użyj „Sprawdź nowe dane teraz”.</p>'}` : (MA ? '<p class="muted small" style="margin:0">Pobieram transakcje z serwera biura. Za chwilę pojawią się tutaj.</p>' : '<p class="muted small" style="margin:0 0 10px">Brak danych. Wygeneruj plik skryptem na serwerze (tools/rcn_export.py) i wgraj poniżej.</p>')}
+    ${MA ? '' : `${S.ust.rcnUrl ? '<div class="gap"></div><button class="btn ghost" data-act="rcncheck">Sprawdź nowe dane teraz</button><p class="tiny muted" style="margin:8px 0 0">Aplikacja sama sprawdza nowe dane przy każdym otwarciu (serwer odświeża je codziennie w nocy) i pobiera je na wszystkie urządzenia.</p>' : ''}<div class="gap"></div><label class="field"><span>Adres pliku z serwera</span><input class="in" id="rurl" value="${esc(S.ust.rcnUrl)}" placeholder="https://…/rcn_lublin.json"></label>
+    <button class="btn" data-act="rcnurl">Pobierz z serwera</button><div class="gap"></div><button class="btn ghost" data-act="rcnfile">Wczytaj plik JSON</button><input type="file" id="frcn" accept=".json,application/json" hidden>`}</div>
   <div class="card"><div class="eyebrow">Oferty w bazie</div>${zebrania()}<div class="gap"></div><a class="btn ghost" href="#/oferty" style="display:block;text-align:center;text-decoration:none">Pokaż listę ofert (${fmt(n)})</a></div>
   <div class="card"><div class="eyebrow">Kopia zapasowa</div><p class="small muted" style="margin-top:0">Oferty, historia analiz i pamięć lat budowy (bez danych RCN).</p><div class="row"><button class="btn ghost" data-act="exp">Zapisz kopię</button><button class="btn ghost" data-act="imp">Przywróć</button></div><input type="file" id="fbak" accept=".json,application/json" hidden>
     <div class="gap"></div><button class="btn danger" data-act="clear">Usuń wszystkie oferty</button></div>`;
@@ -681,9 +704,10 @@ function viewDane() {
     $('[data-act="own"]', v).onclick = () => ownSheet(null);
     $$('[data-own]', v).forEach(b => b.onclick = () => ownSheet(b.dataset.own));
     const oc = $('[data-act="ownchk"]', v); if (oc) oc.onclick = () => { const box = $('#ownchk', v); box.innerHTML = '<p class="small muted" style="margin:0">Liczę…</p>'; setTimeout(() => { box.innerHTML = ownImpactHTML(); }, 30); };
-    $('[data-act="rcnurl"]', v).onclick = async () => { const u = $('#rurl', v).value.trim(); if (!u) return toast('Wpisz adres pliku'); S.ust.rcnUrl = u; save.ust(); toast('Pobieram…'); try { const r = await fetch(OB.url(OBK_, 'rcn', u), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); await setRcn(await r.json(), true); try { const r2 = await fetch(OB.url(OBK_, 'inne', u), { cache: 'no-store' }); if (r2.ok) await setRcnInne(await r2.json(), true); } catch {} toast(`Wczytano ${fmt(S.tx.length)} lokali${S.inne.length ? ' i ' + fmt(S.inne.length) + ' domów, obiektów i gruntów' : ''}`); render(); } catch (e) { toast('Nie udało się: ' + e.message); } };
+    const sn = $('[data-act="synow"]', v); if (sn) { paintSync({ state: 'idle', ...sync.status() }); sn.onclick = async () => { toast('Pobieram…'); await sync.run(); await checkRcn(true); }; }
+    if (!MA) $('[data-act="rcnurl"]', v).onclick = async () => { const u = $('#rurl', v).value.trim(); if (!u) return toast('Wpisz adres pliku'); S.ust.rcnUrl = u; save.ust(); toast('Pobieram…'); try { const r = await fetch(OB.url(OBK_, 'rcn', u), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); await setRcn(await r.json(), true); try { const r2 = await fetch(OB.url(OBK_, 'inne', u), { cache: 'no-store' }); if (r2.ok) await setRcnInne(await r2.json(), true); } catch {} toast(`Wczytano ${fmt(S.tx.length)} lokali${S.inne.length ? ' i ' + fmt(S.inne.length) + ' domów, obiektów i gruntów' : ''}`); render(); } catch (e) { toast('Nie udało się: ' + e.message); } };
     const rc = $('[data-act="rcncheck"]', v); if (rc) rc.onclick = () => checkRcn(true);
-    const fr = $('#frcn', v); $('[data-act="rcnfile"]', v).onclick = () => fr.click(); fr.onchange = async () => { try { await setRcn(JSON.parse(await fr.files[0].text())); } catch (e) { toast('Błędny plik: ' + e.message); } };
+    const fr = $('#frcn', v); if (fr) $('[data-act="rcnfile"]', v).onclick = () => fr.click(); if (fr) fr.onchange = async () => { try { await setRcn(JSON.parse(await fr.files[0].text())); } catch (e) { toast('Błędny plik: ' + e.message); } };
     $('[data-act="exp"]', v).onclick = async () => { const blob = new Blob([JSON.stringify({ v: 1, offers: wszystkie(), wlasne: S.wlasne, budynki: S.budynki, wyceny: S.wyceny, teczki: S.teczki, dokumenty: S.dokumenty, ust: S.ust })], { type: 'application/json' }); await saveFile(blob, 'kopia-wycena-' + new Date().toISOString().slice(0, 10) + '.json'); };
     const fb = $('#fbak', v); $('[data-act="imp"]', v).onclick = () => fb.click();
     fb.onchange = async () => { try { const d = JSON.parse(await fb.files[0].text()); if (!Array.isArray(d.offers)) throw new Error('to nie jest kopia'); podziel(d.offers); sync.allowMassDelete(); S.wlasne = d.wlasne || []; save.wlasne(); S.budynki = d.budynki || {}; S.wyceny = d.wyceny || []; if (d.teczki) { S.teczki = d.teczki; save.teczki(); } S.ust = { ...S.ust, ...(d.ust || {}) }; save.offers(); save.budynki(); save.wyceny(); save.ust(); toast('Przywrócono'); render(); } catch (e) { toast('Błąd: ' + e.message); } };
@@ -898,6 +922,7 @@ function newTeczka(subj, extra = {}) {
   S.teczki.unshift(t); save.teczki(); return t;
 }
 function viewHistoria() {
+  if (MA) S.histTab = 'wyceny';   // teczki i zadania prowadzi program biura (oferty, klienci, kalendarz)
   const tab = S.histTab, SEG = [['wyceny', 'Analizy'], ['teczki', 'Teczki'], ['zadania', 'Zadania' + (remindN() ? ' (' + remindN() + ')' : '')]];
   const seg = `<div class="seg" data-n="3" data-v="${Math.max(0, SEG.findIndex(x => x[0] === tab))}"><i></i>${SEG.map(([k, n]) => `<button data-ht="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   let body = '';
@@ -917,7 +942,7 @@ function viewHistoria() {
         <div style="margin-top:8px">${t.status ? `<span class="badge g">${esc(tStatName(t.status))}</span>` : ''}<span class="badge">${w.length} ${w.length === 1 ? 'analiza' : w.length < 5 ? 'analizy' : 'analiz'}</span>${last ? `<span class="badge g">ostatnia: ${fmt(last.mid)} zł${w[w.length - 1].subj.tryb === 'najem' ? '/mies.' : ''}</span>` : ''}${fo ? `<span class="badge">${fo} zdjęć</span>` : ''}</div></a>`; });
     body = (items.length ? items.join('') : '<div class="empty"><b>Brak teczek</b>Teczka zbiera w jednym miejscu analizy jednej nieruchomości, notatki i zdjęcia oraz pokazuje, jak zmieniała się jej wartość.</div>') + '<button class="btn" data-act="newt">Nowa teczka</button>';
   }
-  const html = head('Teczki i historia', tab === 'wyceny' ? 'Zapisane analizy' : tab === 'teczki' ? 'Teczki nieruchomości' : 'Zadania i przypomnienia') + seg + body;
+  const html = MA ? head('Zapisane analizy', 'Otwórz analizę, żeby przygotować z niej raport PDF') + body + dokumentyHTML() : head('Teczki i historia', tab === 'wyceny' ? 'Zapisane analizy' : tab === 'teczki' ? 'Teczki nieruchomości' : 'Zadania i przypomnienia') + seg + body;
   return [html, v => {
     $$('[data-ht]', v).forEach(b => b.onclick = () => { S.histTab = b.dataset.ht; render(); });
     const c = $('[data-act="clr"]', v); if (c) c.onclick = () => { if (confirm('Usunąć całą historię analiz?')) { S.wyceny = []; save.wyceny(); render(); } };
@@ -1198,7 +1223,7 @@ function viewMapa() {
     : `<div class="field"><span>Rodzaj nieruchomości</span>${chips('kat', KAT_ORDER.filter(k => k !== 'zabudowana').map(k => [k, KAT[k].n]))}</div>
       ${['mieszkanie', 'dom', 'obiekt', 'lokal'].includes(m.kat) ? `<div class="field"><span>Rynek</span>${chips('rynek', [['', 'Wszystkie'], ['wtorny', 'Wtórny'], ['pierwotny', 'Pierwotny']])}</div>` : ''}
       <div class="field"><span>Transakcje z ostatnich</span>${chips('lata', [[1, '1 roku'], [3, '3 lat'], [5, '5 lat'], [8, '8 lat']])}</div>${metrazF(m.kat)}`;
-  const html = head('Mapa transakcji') + safeBanner() + `
+  const html = head('Mapa transakcji') + safeBanner(false) + `
   <div class="seg" data-n="4" data-v="${MODES.findIndex(x => x[0] === m.mode)}"><i></i>${MODES.map(([k, n]) => `<button data-mode="${k}" class="${m.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
   <div class="card mapcard"><div class="mapwrap"><div class="mapbox" id="mapbox"><div class="empty">Ładuję mapę…</div></div><div class="mapfab"><button type="button" data-fab="olay" aria-label="Warstwy">${ICON.warstwy}</button><button type="button" data-fab="mapfilters" aria-label="Filtry">${ICON.ust}</button></div></div><div id="maplegend" style="margin-top:10px"></div><button class="tilesw" id="tilesw" type="button"></button></div>
   <div class="card"><div id="mapstat" class="small muted"></div></div>
@@ -1280,7 +1305,7 @@ let rynekDz = null;
 const ZK = [['miasto', 'Miasto'], ['dzielnica', 'Dzielnica'], ['promien', 'Promień']];
 function viewRynek() {
   const m = S.rynek, zk = m.ulica ? 'promien' : m.dzielnica ? 'dzielnica' : (m.zk || 'miasto'), chips = (key, opts) => `<div class="chips" data-rf="${key}">${opts.map(([val, n]) => `<button type="button" class="chip ${String(m[key]) === String(val) ? 'on' : ''}" data-v="${val}">${n}</button>`).join('')}</div>`;
-  const html = head('Rynek i trendy') + safeBanner() + `
+  const html = head('Rynek i trendy') + safeBanner(false) + `
   <div class="seg" id="rzk" data-n="3" data-v="${ZK.findIndex(x => x[0] === zk)}"><i></i>${ZK.map(([k, n]) => `<button data-zk="${k}" class="${k === zk ? 'on' : ''}">${n}</button>`).join('')}</div>
   <div class="card"><div class="eyebrow" id="rtt">Trend ceny za m²</div><div id="rtrend"></div></div>
   <div class="okgrid two"><div class="okt"><span>Rentowność najmu</span><b id="kp-y">—</b></div><div class="okt"><span>Czas ekspozycji</span><b id="kp-e">—</b></div></div>
@@ -1450,11 +1475,19 @@ async function wznowSesje() {   // tylko przy starcie bez adresu widoku, czyli z
 /* ---------- start ---------- */
 window.addEventListener('hashchange', render);
 document.addEventListener('click', e => { const b = e.target.closest('[data-back]'); if (b && !b.onclick) history.length > 1 ? history.back() : go('#/wycena'); });
+// W programie biura synchronizacja łączy się sama przez serwer programu (bez klucza w przeglądarce). Nowy adres = pełna wymiana od zera.
+async function polaczZProgramem() {
+  if (!MA || !MA.sync || !MA.sync.url) return;
+  const c = await store.get('sync', null);
+  if (c && c.url === MA.sync.url && c.key === MA.sync.key) return;
+  await store.set('sync', { url: MA.sync.url, key: MA.sync.key || 'program' });
+  if (!c || c.url !== MA.sync.url) await store.set('syncmeta', { cursor: 0, base: {}, dirtyAt: Date.now() });
+}
 async function boot() {
   const got = await acquireLock(false);
   await load(); const wznow = await wznowSesje(); render(); if (wznow) setTimeout(() => window.scrollTo(0, wznow), 80);
   if (!got) { sync.freeze(); lockOverlay('Ta aplikacja jest już otwarta w innej karcie lub oknie. Dwie karty naraz mogą wzajemnie psuć dane, więc ta karta nie zapisuje niczego. Zamknij tamtą kartę albo przejmij aplikację tutaj.', true); }
-  else { sync.start(); checkRcn(); }
+  else { await polaczZProgramem(); sync.start(); checkRcn(); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && got) checkRcn(); });
   setInterval(() => { if (got && document.visibilityState === 'visible') checkRcn(); }, 30 * 60e3);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
