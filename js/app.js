@@ -258,6 +258,7 @@ function viewWycena() {
   <div class="seg" data-v="${sale ? 0 : 1}"><i></i><button data-t="sprzedaz" class="${sale ? 'on' : ''}">Sprzedaż</button><button data-t="najem" class="${sale ? '' : 'on'}">Najem</button></div>
   ${katImg(kat) ? `<img class="res-foto sm" src="${katImg(kat)}" alt="">` : ''}<div class="field" style="margin-top:14px"><span>Rodzaj nieruchomości</span><div class="chips" data-katsel>${KAT_ORDER.filter(k => k !== 'zabudowana').map(k => `<button type="button" class="chip ${kat === k ? 'on' : ''}" data-v="${k}">${KAT[k].n}</button>`).join('')}</div></div>
   ${ready ? `<div class="banner"><span>◈</span><span>${stat}. Wynik zawsze jako przedział z oceną pewności.</span></div>`
+      : MA ? `<div class="banner warn"><span>!</span><span>${sale ? 'Pobieram transakcje z serwera biura. Za chwilę możesz analizować.' : 'Nie ma jeszcze ofert najmu z tego obszaru. Zbierzesz je w zakładce <b>Dane</b>: „Zbierz oferty teraz”.'}</span></div>`
       : `<div class="banner warn"><span>!</span><span>${sale ? 'Brak danych o transakcjach (RCN).' : 'Brak ofert najmu.'} Najpierw zaimportuj dane w zakładce <b>Dane</b>.</span></div>`}
   <form class="card" id="f" autocomplete="off" novalidate>
     ${OBK_ !== 'lublin' ? miejscField(f) : ''}${sale || !flat ? `<div class="grid3"><label class="field"><span>Ulica${flat ? '' : ' (opcjonalnie)'}</span><input class="in" name="ulica" list="dl-st" value="${esc(f.ulica)}" placeholder="np. ${phUl()}"></label>
@@ -278,7 +279,7 @@ function viewWycena() {
     <div class="field"><span>Parking / garaż</span>${chipsHTML('parking', [['brak', 'Brak'], ['wliczony', 'Jest w cenie czynszu'], ['osobno', 'Jest osobno płatny']], f.parking || 'brak')}</div>`}
     ${sale || !flat ? '' : `<div class="field"><span>Wyposażenie</span>${chipsHTML('meble', [['', 'Nie wiem'], ['tak', 'Umeblowane'], ['nie', 'Bez mebli']], f.meble)}</div>`}
     ${sale && flat ? `<label class="check"><input type="checkbox" name="zap" ${f.zapamietaj ? 'checked' : ''}> Zapamiętaj rok budowy dla tego adresu</label>` : ''}
-    <p class="tiny muted" style="margin:6px 0 14px">${sale ? (flat ? 'Standard trafia do raportu jako informacja i nie zmienia wyniku.' : 'Dla tej kategorii RCN nie zna standardu ani roku budowy, więc trafiają do raportu jako informacja i nie zmieniają wyniku. Wynik zależy od powierzchni, rodzaju, położenia i daty transakcji.') : (flat ? 'Rok budowy i standard zmieniają wynik tylko wtedy, gdy baza ofert pozwala zmierzyć różnicę z przedziałem pewności. Wyposażenie trafia do raportu jako informacja.' : 'Analiza czynszu tej kategorii powstaje z ofert najmu zapisanych w bazie dla tej kategorii.')}</p>
+    <p class="tiny muted" style="margin:6px 0 14px">${sale ? (flat ? 'Rok budowy trafia do raportu jako informacja i nie zmienia wyniku.' : 'Dla tej kategorii RCN nie zna standardu ani roku budowy, więc trafiają do raportu jako informacja i nie zmieniają wyniku. Wynik zależy od powierzchni, rodzaju, położenia i daty transakcji.') : (flat ? 'Rok budowy i standard zmieniają wynik tylko wtedy, gdy baza ofert pozwala zmierzyć różnicę z przedziałem pewności. Wyposażenie trafia do raportu jako informacja.' : 'Analiza czynszu tej kategorii powstaje z ofert najmu zapisanych w bazie dla tej kategorii.')}</p>
     <button class="btn" type="submit">Pokaż ceny podobnych</button>
   </form>`;
   return [html, v => {
@@ -777,7 +778,9 @@ async function checkRcn(force) {
     if (needB) { const f = await fetch(OB.url(ob, 'inne', S.ust.rcnUrl), { cache: 'no-store' }); if (!f.ok) throw new Error('domy i grunty: HTTP ' + f.status); const j = await f.json(); if (ob !== OBK_) return; await setRcnInne(j, true); }
     const d = S.tx.length + S.inne.length - before;
     toast(`Dane RCN zaktualizowane: ${fmt(S.rcn.meta.rekordow)} lokali${S.rcnInne ? ' + ' + fmt(S.rcnInne.meta.rekordow) + ' domów, obiektów i gruntów' : ''} (${d >= 0 ? '+' : ''}${fmt(d)} użytecznych)`);
-    if (location.hash.replace(/^#\/?/, '').split('/')[0] === 'dane') render();
+    const wid = location.hash.replace(/^#\/?/, '').split('/')[0] || (MA ? 'wycena' : 'start');
+    if (['dane', 'rynek', 'mapa'].includes(wid)) render();
+    else if (wid === 'wycena' && !document.querySelector('#sheet.open')) { const v = $('#view'); if (v && $('#f', v)) readForm(v); render(); }   // dane doszły po wyświetleniu formularza: wpisane wartości zostają
   } catch (e) { if (force) toast('RCN: ' + e.message); }
   finally { rcnBusy = false; }
 }
