@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.33.2';
+const VERSION = '1.33.3';
 // Wbudowanie w program biura Moja Agencja: strona programu ustawia window.AM_MA przed startem aplikacji
 // ({ rcnUrl, sync: { url, key }, ust: { biuro, agent, tel, email, www, logo } }). Wtedy dane RCN i synchronizacja działają same,
 // dane biura w raporcie biorą się z programu, a menu, Start, Ustawienia i teczki należą do programu. Bez AM_MA aplikacja działa jak dotąd.
@@ -600,7 +600,7 @@ function applyCollection(found, opt = {}) {
   for (const r of found) {
     const ex = (r.portalId && byP.get(String(r.portalId))) || byK.get(offerKey(r));
     let o;
-    if (ex) { o = ex; updated++; if (r.cena != null && r.cena !== o.cena && o.cena > 0) o.hc = (o.hc && o.hc.length ? o.hc : [[o.pierw || 0, o.cena]]).concat([[c.id, r.cena]]); for (const k of ['cena', 'czynsz', 'pokoje', 'm2', 'pietro', 'ulica', 'dzielnica', 'miasto', 'rok', 'stan', 'rynek', 'dzm2', 'szcz', 'foto', 'woj', 'powiat', 'kaucja', 'odKiedy', 'pieter', 'budynek', 'ogrzewanie', 'zwierzeta']) if (r[k] != null) o[k] = r[k]; if (r.url) o.url = r.url; if (r.portalId) o.portalId = String(r.portalId); if (r.rokBand) o.rokBand = r.rokBand; if (r.zabudowa) o.zabudowa = r.zabudowa; }
+    if (ex) { o = ex; updated++; if (r.cena != null && r.cena !== o.cena && o.cena > 0) o.hc = (o.hc && o.hc.length ? o.hc : [[o.pierw || 0, o.cena]]).concat([[c.id, r.cena]]); for (const k of ['cena', 'czynsz', 'pokoje', 'm2', 'pietro', 'ulica', 'dzielnica', 'miasto', 'rok', 'stan', 'rynek', 'dzm2', 'szcz', 'foto', 'woj', 'powiat', 'kaucja', 'odKiedy', 'pieter', 'budynek', 'ogrzewanie', 'zwierzeta', 'rodzajDzialki', 'media', 'dojazd', 'przeznaczenie', 'inwestycja']) if (r[k] != null) o[k] = r[k]; if (r.url) o.url = r.url; if (r.portalId) o.portalId = String(r.portalId); if (r.rokBand) o.rokBand = r.rokBand; if (r.zabudowa) o.zabudowa = r.zabudowa; }
     else { o = { ...r, flagi: r.flagi || offerFlags(r), id: uid(), typ: r.typ || 'najem', ts: t, wlaczone: true, pierw: c.id }; if (o.portalId) o.portalId = String(o.portalId); S.offers.push(o); added++; if (o.portalId) byP.set(o.portalId, o); byK.set(offerKey(o), o); }
     o.ost = c.id; batch.add(o);
     if (r.parking && r.parking.stan) o.parking = { stan: r.parking.stan, ...(r.parking.kwota > 0 ? { kwota: r.parking.kwota } : {}) };

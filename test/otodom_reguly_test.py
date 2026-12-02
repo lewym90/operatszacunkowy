@@ -32,3 +32,28 @@ assert Z.zwierzeta('Mieszkanie bez zwierząt.') is False and Z.zwierzeta('Nie ak
 assert Z.zwierzeta('Zwierzęta akceptowane') is True and Z.zwierzeta('Blisko park.') is None
 r = {'attrs': {'meble': 1}}; Z.dopisz_dodatki(r, {'target': {'Extras_types': ['lift'], 'Deposit': 2000}}); assert r == {'attrs': {'meble': 1, 'winda': 1}, 'kaucja': 2000}
 print('otodom_dodatki: OK')
+# Rozszerzenie 2.12.2026: nowe grupy, działki/lokale, rynek pierwotny
+assert ('sprzedaz/garaz', 'sprzedaz', 'garaz') in Z.GRUPY and ('wynajem/dzialka', 'najem', 'dzialka') in Z.GRUPY and ('sprzedaz/haleimagazyny', 'sprzedaz', 'obiekt') in Z.GRUPY
+assert Z.DOLOZONE <= {g[0] for g in Z.GRUPY}
+d = Z.dodatki({'target': {'Type': ['building'], 'Media_types': ['water', 'electricity', 'gas', 'xyz'], 'Access_types': ['asphalt']}})
+assert d == {'rodzajDzialki': 'budowlana', 'media': ['woda', 'prąd', 'gaz'], 'dojazd': ['asfaltowy']}, d
+assert Z.dodatki({'target': {'Use_types': ['office', 'service'], 'Extras_types': ['shop_window']}}) == {'przeznaczenie': ['biurowe', 'usługowe'], 'attrs': {'witryna': 1}}
+loc = {'address': {'street': {'name': 'ul. Zmyślona'}}, 'reverseGeocoding': {'locations': [{'locationLevel': 'county', 'name': 'Kraków'}, {'locationLevel': 'city_or_village', 'name': 'Kraków'}, {'locationLevel': 'district', 'name': 'Prądnik Biały'}]}}
+kafel = {'id': 9, 'slug': 'osiedle-zmyslone-ID4inw', 'estate': 'INVESTMENT', 'title': 'Osiedle Zmyślone', 'location': loc, 'images': [{'url': U}]}
+strona = {'props': {'pageProps': {'ad': {'title': 'Osiedle Zmyślone', 'units': {'items': [
+    {'slug': 'm1-osiedle-zmyslone-ID4u1', 'totalPrice': {'value': 650000}, 'areaInSquareMeters': 41.5, 'roomsNumber': 'TWO', 'floorNumber': 'THIRD', 'title': 'M1'},
+    {'slug': 'm2-osiedle-zmyslone-ID4u2', 'price': 900000, 'area': 63, 'roomsNumber': 3, 'floorNumber': 1},
+    {'slug': 'ukryta-ID4u3', 'hidePrice': True, 'totalPrice': {'value': 1}, 'areaInSquareMeters': 50},
+    {'slug': 'osiedle-zmyslone-ID4inw', 'estate': 'INVESTMENT', 'totalPrice': {'value': 500000}, 'areaInSquareMeters': 30},
+    {'slug': 'bez-ceny-ID4u4', 'areaInSquareMeters': 50}]}}}}}
+lok = sorted((x for x in (Z.rekord_lokalu(u, kafel) for u in Z.lokale_inwestycji(strona)) if x), key=lambda x: x['cena'])
+assert [x['portalId'] for x in lok] == ['ID4u1', 'ID4u2'], lok
+assert lok[0] == {'ulica': 'Zmyślona', 'dzielnica': 'Prądnik Biały', 'miasto': 'Kraków', 'powiat': 'krakow', 'foto': U + ';s=320x240', 'portalId': 'ID4u1',
+                  'url': 'https://www.otodom.pl/pl/oferta/m1-osiedle-zmyslone-ID4u1', 'cena': 650000, 'm2': 41.5, 'pokoje': 2, 'pietro': 3, 'tytul': 'M1',
+                  'typ': 'sprzedaz', 'rynek': 'pierwotny', 'inwestycja': 'Osiedle Zmyślone'}, lok[0]
+assert lok[1]['pokoje'] == 3 and lok[1]['pietro'] == 1 and lok[1]['tytul'] == 'Osiedle Zmyślone'
+k1, k2, k3 = {'slug': 'a'}, {'slug': 'b'}, {'slug': 'c'}
+T = 20 * 86400
+assert Z.do_otwarcia_inwestycje([k1, k2, k3], {'a': T - 86400, 'b': 5}, T, 5) == [k3, k2], 'nigdy nieotwierane najpierw, potem najstarsze; świeże pomijane'
+assert len(Z.do_otwarcia_inwestycje([k1, k2, k3], {}, T, 2)) == 2, 'limit na noc'
+print('otodom_rozszerzenie: OK')

@@ -12,7 +12,10 @@ PL = str.maketrans('ąćęłńóśźżĄĆĘŁŃÓŚŹŻ', 'acelnoszzACELNOSZZ')
 powiat_norm = lambda n: re.sub(r'^powiat\s+', '', (n or '').strip().lower()).translate(PL).replace(' ', '-') or None
 # (ścieżka portalu, typ, kategoria aplikacji). Najem mieszkań jest pierwszy i ma pełną procedurę (filtry, ogłoszenia).
 GRUPY = [('wynajem/mieszkanie', 'najem', 'mieszkanie'), ('wynajem/dom', 'najem', 'dom'), ('wynajem/lokal', 'najem', 'lokal'), ('wynajem/haleimagazyny', 'najem', 'obiekt'), ('wynajem/garaz', 'najem', 'garaz'),
-         ('sprzedaz/mieszkanie', 'sprzedaz', 'mieszkanie'), ('sprzedaz/dom', 'sprzedaz', 'dom'), ('sprzedaz/dzialka', 'sprzedaz', 'dzialka'), ('sprzedaz/lokal', 'sprzedaz', 'lokal')]
+         ('sprzedaz/mieszkanie', 'sprzedaz', 'mieszkanie'), ('sprzedaz/dom', 'sprzedaz', 'dom'), ('sprzedaz/dzialka', 'sprzedaz', 'dzialka'), ('sprzedaz/lokal', 'sprzedaz', 'lokal'),
+         ('sprzedaz/garaz', 'sprzedaz', 'garaz'), ('sprzedaz/haleimagazyny', 'sprzedaz', 'obiekt'), ('wynajem/dzialka', 'najem', 'dzialka')]
+# grupy dołożone 2.12.2026 (biuro obsługuje każdy rodzaj): niepełna lista takiej grupy nie przerywa zebrania, tylko jest pomijana tej nocy
+DOLOZONE = {'sprzedaz/garaz', 'sprzedaz/haleimagazyny', 'wynajem/dzialka'}
 STAN = {'ready_to_use': 'gotowe', 'to_renovation': 'do remontu', 'to_completion': 'do wykończenia'}
 FILTRY = [('klima', 'AIR_CONDITIONING'), ('taras', 'TERRACE'), ('ogrod', 'GARDEN'), ('garaz', 'GARAGE'), ('winda', 'LIFT'), ('balkon', 'BALCONY')]
 PIETRO = {'GROUND': 0, 'FIRST': 1, 'SECOND': 2, 'THIRD': 3, 'FOURTH': 4, 'FIFTH': 5, 'SIXTH': 6, 'SEVENTH': 7, 'EIGHTH': 8, 'NINTH': 9, 'TENTH': 10}
@@ -91,7 +94,15 @@ def meble(opis):
 # Dodatkowe pola z pełnego odczytu ogłoszenia (2.12.2026, prośba właściciela): pomagają ocenić ogłoszenie dla szukającego klienta
 # w Mojej Agencji. Tylko pola techniczne; nic o ogłoszeniodawcy. Portal podaje je w ad.target (klucze z wielkiej litery) albo w ad.characteristics.
 EXTRAS = {'lift': 'winda', 'balcony': 'balkon', 'terrace': 'taras', 'garage': 'garaz', 'garden': 'ogrod', 'air_conditioning': 'klima',
-          'basement': 'piwnica', 'separate_kitchen': 'kuchnia', 'two_storey': 'dwupoziomowe'}
+          'basement': 'piwnica', 'separate_kitchen': 'kuchnia', 'two_storey': 'dwupoziomowe', 'shop_window': 'witryna'}
+# działki i lokale (2.12.2026): rodzaj działki, media, dojazd, przeznaczenie lokalu; nieznane kody portalu są pomijane
+RODZAJ_DZIALKI = {'building': 'budowlana', 'agricultural': 'rolna', 'agricultural_building': 'rolno-budowlana', 'recreational': 'rekreacyjna',
+                  'forest': 'leśna', 'woodland': 'leśna', 'investment': 'inwestycyjna', 'habitat': 'siedliskowa', 'commercial': 'usługowa'}
+MEDIA = {'water': 'woda', 'electricity': 'prąd', 'gas': 'gaz', 'sewage': 'kanalizacja', 'cesspool': 'szambo', 'telephone': 'telefon',
+         'internet': 'internet', 'cable_television': 'telewizja kablowa', 'heating': 'ogrzewanie'}
+DOJAZD = {'asphalt': 'asfaltowy', 'hard_surfaced': 'utwardzony', 'soft_surfaced': 'nieutwardzony', 'field': 'polny'}
+PRZEZNACZENIE = {'office': 'biurowe', 'service': 'usługowe', 'retail': 'handlowe', 'shop': 'handlowe', 'commercial': 'handlowe', 'gastronomy': 'gastronomiczne',
+                 'stock': 'magazynowe', 'warehouse': 'magazynowe', 'industrial': 'przemysłowe', 'production': 'produkcyjne', 'hotel': 'hotelowe'}
 BUDYNEK = {'block': 'blok', 'tenement': 'kamienica', 'apartment': 'apartamentowiec', 'house': 'dom', 'detached': 'dom wolnostojący',
            'semi_detached': 'bliźniak', 'ribbon': 'szeregowiec', 'loft': 'loft', 'infill': 'plomba'}
 OGRZEWANIE = {'urban': 'miejskie', 'gas': 'gazowe', 'electrical': 'elektryczne', 'boiler_room': 'kotłownia', 'tiled_stove': 'piece kaflowe', 'other': 'inne'}
@@ -137,9 +148,14 @@ def dodatki(ad, opis=''):
     if a: out['attrs'] = a
     z = zwierzeta(opis)
     if z is not None: out['zwierzeta'] = 1 if z else 0
+    rd = next((RODZAJ_DZIALKI[x] for x in _lista(pole_ad(ad, 'Type')) if x in RODZAJ_DZIALKI), None)
+    if rd: out['rodzajDzialki'] = rd
+    for klucz, slownik, nazwa in (('Media_types', MEDIA, 'media'), ('Access_types', DOJAZD, 'dojazd'), ('Use_types', PRZEZNACZENIE, 'przeznaczenie')):
+        w = list(dict.fromkeys(slownik[x] for x in _lista(pole_ad(ad, klucz)) if x in slownik))
+        if w: out[nazwa] = w
     return out
 
-POLA_DODATKOW = ('kaucja', 'odKiedy', 'pieter', 'budynek', 'ogrzewanie', 'zwierzeta')
+POLA_DODATKOW = ('kaucja', 'odKiedy', 'pieter', 'budynek', 'ogrzewanie', 'zwierzeta', 'rodzajDzialki', 'media', 'dojazd', 'przeznaczenie', 'inwestycja')
 
 def dopisz_dodatki(r, ad, opis=''):
     d = dodatki(ad, opis)
@@ -160,7 +176,7 @@ def next_data(pg, url):
 
 def lista(pg, extra='', sciezka='wynajem/mieszkanie', typ='najem', kat='mieszkanie'):
     """Wszystkie strony listy. Zwraca (rekordy, liczba ogłoszeń wg portalu) albo (None, ...) gdy czegoś brakuje."""
-    out, tot, n, wid = {}, None, 1, set()
+    out, tot, n, wid, inw = {}, None, 1, set(), {}
     while True:
         st, d = next_data(pg, LISTA % (sciezka, n) + extra)
         sa = (((d or {}).get('props') or {}).get('pageProps') or {}).get('data', {}).get('searchAds') if d else None
@@ -169,11 +185,13 @@ def lista(pg, extra='', sciezka='wynajem/mieszkanie', typ='najem', kat='mieszkan
         if not sa.get('items') and n < (pag.get('totalPages') or 1): return None, tot     # pusta strona w środku listy = coś nie tak
         for i in sa.get('items') or []:
             wid.add(i.get('id'))
+            if i.get('estate') == 'INVESTMENT' and i.get('slug'): inw[i['slug']] = i
             r = rekord(i, typ, kat)
             if r: out[r['portalId']] = r
         if n >= (pag.get('totalPages') or 1): break
         n += 1; time.sleep(6)
     lista.widziane = len(wid)                      # wszystkie pozycje listy, także pominięte (inwestycje, ukryta cena)
+    lista.inwestycje = list(inw.values())          # kafelki inwestycji deweloperskich (rynek pierwotny): lokale czyta się z ich stron
     return list(out.values()), tot
 
 def czynsz_ad(ad):
@@ -202,6 +220,11 @@ def szczegoly_sprz(pg, r):
     r['szcz'] = 1
     return 'ok'
 
+def szczegoly_inne(pg, r):
+    """Pozostałe rodzaje (2.12.2026): najem domów, lokali, hal, garaży, działek; sprzedaż działek, lokali, garaży, hal.
+    Te same pola techniczne co sprzedaż (rok, stan, rynek, czynsz, działka domu) + dodatki (media, przeznaczenie, rodzaj działki…)."""
+    return szczegoly_sprz(pg, r)
+
 def szczegoly(pg, r):
     st, d = next_data(pg, r['url'])
     ad = (((d or {}).get('props') or {}).get('pageProps') or {}).get('ad') if d else None
@@ -215,6 +238,75 @@ def szczegoly(pg, r):
     dopisz_dodatki(r, ad, opis)
     r['szcz'] = 1
     return 'ok'
+
+# ---------- rynek pierwotny (2.12.2026) ----------
+# Lista wyników pokazuje inwestycję jednym kafelkiem; lokale są na jej stronie. Ich dokładnego miejsca w danych strony portal nie opisuje,
+# więc szukamy w całych danych słowników wyglądających jak lokal (adres -ID…, cena, metraż). Położenie bierzemy z kafelka inwestycji.
+INW_STAN = os.path.join(os.environ.get('OPERAT_ZB_DIR', '/var/lib/operat-otodom'), 'inwestycje.json')
+INW_CO_ILE_DNI = 7
+LOKALI_NAJWYZEJ = 400
+
+def _wartosc(v):
+    if isinstance(v, dict): v = v.get('value')
+    try: return float(v)
+    except (TypeError, ValueError): return None
+
+def lokale_inwestycji(dane):
+    """Słowniki lokali z danych strony inwestycji (rekurencyjnie, bez zgadywania struktury)."""
+    wynik, widziane, stos = [], set(), [dane]
+    while stos and len(wynik) < LOKALI_NAJWYZEJ:
+        x = stos.pop()
+        if isinstance(x, list): stos.extend(x); continue
+        if not isinstance(x, dict): continue
+        slug = x.get('slug') if isinstance(x.get('slug'), str) else ''
+        cena = _wartosc(x.get('totalPrice')) or _wartosc(x.get('price'))
+        m2 = _wartosc(x.get('areaInSquareMeters')) or _wartosc(x.get('area'))
+        if kod(slug) and cena and m2 and x.get('estate') != 'INVESTMENT' and slug not in widziane:
+            widziane.add(slug); wynik.append(x); continue
+        stos.extend(x.values())
+    return wynik
+
+def polozenie_kafla(k):
+    """Położenie inwestycji z jej kafelka (ulica, dzielnica, miasto, powiat) i jej zdjęcie."""
+    loc = k.get('location'); m, d = miejsce(loc)
+    r = {'ulica': ulica((loc or {}).get('address')), 'dzielnica': d, 'miasto': m, 'powiat': powiat(loc), 'foto': zdjecie(k)}
+    return {x: v for x, v in r.items() if v}
+
+def rekord_lokalu(u, kafel):
+    """Lokal z inwestycji → rekord jak z listy; położenie, powiat i zdjęcie (gdy lokal go nie ma) z kafelka inwestycji."""
+    if u.get('hidePrice'): return None
+    baza = polozenie_kafla(kafel)
+    cena, m2 = _wartosc(u.get('totalPrice')) or _wartosc(u.get('price')), _wartosc(u.get('areaInSquareMeters')) or _wartosc(u.get('area'))
+    if not cena or not m2 or cena < 10000: return None
+    p = u.get('roomsNumber'); pk = POKOJE.get(p) if isinstance(p, str) else (p if isinstance(p, int) else None)
+    f = u.get('floorNumber') or u.get('floor'); pt = PIETRO.get(f) if isinstance(f, str) else (f if isinstance(f, int) else None)
+    slug = u['slug']
+    r = {**baza,
+         'portalId': kod(slug), 'url': 'https://www.otodom.pl/pl/oferta/' + slug, 'cena': int(cena), 'm2': m2, 'pokoje': pk, 'pietro': pt,
+         'tytul': (u.get('title') or kafel.get('title') or '').strip(), 'typ': 'sprzedaz', 'rynek': 'pierwotny', 'inwestycja': (kafel.get('title') or '').strip()[:120]}
+    if (f := zdjecie(u)): r['foto'] = f
+    return {k: v for k, v in r.items() if v is not None}
+
+def stan_inwestycji():
+    try: return json.load(open(INW_STAN))
+    except (OSError, ValueError): return {}
+
+def zapisz_stan_inwestycji(st):
+    try:
+        with open(INW_STAN + '.tmp', 'w') as f: json.dump(st, f)
+        os.replace(INW_STAN + '.tmp', INW_STAN)
+    except OSError as e: log('    nie zapisano stanu inwestycji:', e)
+
+def do_otwarcia_inwestycje(kafle, st, teraz, najwyzej):
+    """Inwestycje nieotwierane od tygodnia (najpierw nigdy nieotwierane), najwyżej `najwyzej` w jednym przebiegu."""
+    stare = [k for k in kafle if teraz - st.get(k['slug'], 0) >= INW_CO_ILE_DNI * 86400]
+    stare.sort(key=lambda k: st.get(k['slug'], 0))
+    return stare[:najwyzej]
+
+def inwestycja(pg, kafel):
+    st, d = next_data(pg, 'https://www.otodom.pl/pl/oferta/' + kafel['slug'])
+    if not d: return None
+    return [x for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(d)) if x]
 
 # ---------- aplikacja ----------
 def otworz_aplikacje(ctx, app, sync, key):
@@ -237,7 +329,9 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--proba', action='store_true')
     ap.add_argument('--app', default='https://lewym90.github.io/operatszacunkowy/'); ap.add_argument('--sync', default='https://188-68-247-201.sslip.io/operat-sync')
     ap.add_argument('--woj', default='lubelskie', choices=['lubelskie', 'malopolskie']); ap.add_argument('--max-otwarc', type=int, default=600, help='najem: ile ogłoszeń otworzyć w jednym przebiegu (pierwsze zebranie obszaru: reszta w kolejnych)')
-    ap.add_argument('--max-nowych', type=int, default=None); ap.add_argument('--max-sprzedaz', type=int, default=800, help='ile ogłoszeń sprzedaży otworzyć w jednym przebiegu (reszta w kolejnych)'); ap.add_argument('--test-szczegoly', type=int, help=argparse.SUPPRESS); a = ap.parse_args()
+    ap.add_argument('--max-nowych', type=int, default=None); ap.add_argument('--max-sprzedaz', type=int, default=800, help='ile ogłoszeń sprzedaży otworzyć w jednym przebiegu (reszta w kolejnych)'); ap.add_argument('--test-szczegoly', type=int, help=argparse.SUPPRESS)
+    ap.add_argument('--max-inne', type=int, default=400, help='pozostałe rodzaje (lokale, działki, hale, garaże, domy na wynajem): ile ogłoszeń otworzyć w jednym przebiegu')
+    ap.add_argument('--max-inwestycji', type=int, default=80, help='rynek pierwotny: ile stron inwestycji otworzyć w jednym przebiegu (każda co tydzień)'); a = ap.parse_args()
     global LISTA; LISTA = LISTA.replace('{woj}', a.woj); obszar = OBSZAR.get(a.woj)
     # w obszarze (np. Kraków i okolice) tylko oferty z powiatów obszaru; Lublin: całe województwo jak dotąd
     wobszarze = (lambda r: (r.get('powiat') in obszar) or (not r.get('powiat') and (r.get('miasto') or '').lower() == 'kraków')) if obszar else (lambda r: True)
@@ -262,7 +356,7 @@ def main():
         if obszar:
             pw = {}; [pw.__setitem__(r.get('powiat') or 'brak powiatu', pw.get(r.get('powiat') or 'brak powiatu', 0) + 1) for r in wsz]
             log('    powiaty (najem mieszkań): ' + ', '.join(f'{k} {v}' for k, v in sorted(pw.items(), key=lambda x: -x[1])))
-        filtry = {}
+        filtry = {}; kafle_inw = []
         for k, f in FILTRY:
             time.sleep(8); rr, t = lista(pg, '&extras=%5B' + f + '%5D')
             if rr is None or t is None or brak(lista.widziane, t): log(f'    filtr {k}: niepełny, pomijam'); continue
@@ -270,6 +364,8 @@ def main():
         inne = []                                                    # pozostałe kategorie: wszystkie muszą przejść, inaczej przerwanie (pełne zebranie oznaczyłoby je jako nieaktualne)
         for sc, typ, kat in GRUPY[1:]:
             time.sleep(8); rr, t = lista(pg, '', sc, typ, kat)
+            if sc in DOLOZONE and (rr is None or t is None): log(f'    {sc}: lista niepełna, pomijam tej nocy'); continue
+            if sc == 'sprzedaz/mieszkanie': kafle_inw = list(lista.inwestycje)
             # sprzedaż: portal liczy osobno mieszkania w inwestycjach, które lista pokazuje jednym kafelkiem, więc tam wystarczą wszystkie strony
             if rr is None or t is None or (typ == 'najem' and brak(lista.widziane, t)): raise SystemExit(f'Lista {sc} niepełna ({len(rr or [])} z {t}). Przerywam, nic nie zapisano.')
             wid = lista.widziane
@@ -314,6 +410,24 @@ def main():
             ok2 += szczegoly_sprz(pg, r) == 'ok'; time.sleep(4)
             if i % 50 == 0: log(f'    {i}/{len(kol)}')
         log(f'    odczytano {ok2}; stan: ' + str({k: sum(1 for r in kol if r.get('stan') == k) for k in STAN.values()}))
+        pozost = [r for r in inne if r['portalId'] not in zn['sz'] and not (r.get('typ') == 'sprzedaz' and r.get('kat') in (None, 'dom'))]
+        pozost = pozost[:a.max_inne]; log(f'    pozostałe rodzaje: otwieram {len(pozost)} ogłoszeń (rok, stan, media, przeznaczenie, rodzaj działki, kaucja)'); ok3 = 0
+        for i, r in enumerate(pozost, 1):
+            ok3 += szczegoly_inne(pg, r) == 'ok'; time.sleep(4)
+            if i % 50 == 0: log(f'    {i}/{len(pozost)}')
+        log(f'    odczytano {ok3}; działki z rodzajem {sum(1 for r in pozost if r.get("rodzajDzialki"))}, z mediami {sum(1 for r in pozost if r.get("media"))}, lokale z przeznaczeniem {sum(1 for r in pozost if r.get("przeznaczenie"))}')
+        st_inw = stan_inwestycji(); teraz = time.time()
+        kafle_inw = [k for k in kafle_inw if not obszar or wobszarze(polozenie_kafla(k))]
+        otw_inw = do_otwarcia_inwestycje(kafle_inw, st_inw, teraz, a.max_inwestycji)
+        log(f'    rynek pierwotny: inwestycji na liście {len(kafle_inw)}, otwieram {len(otw_inw)} (każdą co {INW_CO_ILE_DNI} dni)'); lok, puste = [], 0
+        for i, k in enumerate(otw_inw, 1):
+            u = inwestycja(pg, k); time.sleep(4)
+            if u is None: continue
+            puste += not u; lok += u; st_inw[k['slug']] = teraz
+            if i % 20 == 0: log(f'    {i}/{len(otw_inw)}')
+        widz = {r['portalId'] for r in inne}; lok = [r for r in {x['portalId']: x for x in lok}.values() if r['portalId'] not in widz]
+        for r in lok: r['woj'] = a.woj; r['portalId'] = zn['m'].get(r['portalId']) or r['portalId']
+        inne += lok; log(f'    lokale z inwestycji: {len(lok)} (inwestycje bez rozpoznanych lokali: {puste})')
         if a.proba:
             log('4/5 PRÓBA: nic nie zapisuję.'); log('WYNIK: PRÓBA UDANA'); b.close(); return
         log('4/5 Import do aplikacji (jedno zebranie)...')
@@ -329,6 +443,7 @@ def main():
             if s['state'] == 'ok': break
             if s['state'] in ('error', 'offline'): raise SystemExit('Wysyłka nie powiodła się: ' + str(s.get('error')))
             time.sleep(2)
+        if otw_inw: zapisz_stan_inwestycji(st_inw)
         log('    zapisane na serwerze'); log('WYNIK: ZEBRANIE ZAPISANE. Otwórz aplikację na telefonie, pobierze zmiany sama.')
         b.close()
 
