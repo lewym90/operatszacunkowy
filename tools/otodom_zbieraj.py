@@ -94,14 +94,15 @@ def meble(opis):
 # Dodatkowe pola z pełnego odczytu ogłoszenia (2.12.2026, prośba właściciela): pomagają ocenić ogłoszenie dla szukającego klienta
 # w Mojej Agencji. Tylko pola techniczne; nic o ogłoszeniodawcy. Portal podaje je w ad.target (klucze z wielkiej litery) albo w ad.characteristics.
 EXTRAS = {'lift': 'winda', 'balcony': 'balkon', 'terrace': 'taras', 'garage': 'garaz', 'garden': 'ogrod', 'air_conditioning': 'klima',
-          'basement': 'piwnica', 'separate_kitchen': 'kuchnia', 'two_storey': 'dwupoziomowe', 'shop_window': 'witryna'}
+          'basement': 'piwnica', 'separate_kitchen': 'kuchnia', 'two_storey': 'dwupoziomowe', 'shop_window': 'witryna',
+          'elevator': 'winda', 'parking': 'garaz'}   # lokale: elevator, parking (sprawdzone na serwerze 2.12)
 # działki i lokale (2.12.2026): rodzaj działki, media, dojazd, przeznaczenie lokalu; nieznane kody portalu są pomijane
 RODZAJ_DZIALKI = {'building': 'budowlana', 'agricultural': 'rolna', 'agricultural_building': 'rolno-budowlana', 'recreational': 'rekreacyjna',
                   'forest': 'leśna', 'woodland': 'leśna', 'investment': 'inwestycyjna', 'habitat': 'siedliskowa', 'commercial': 'usługowa'}
 MEDIA = {'water': 'woda', 'electricity': 'prąd', 'gas': 'gaz', 'sewage': 'kanalizacja', 'cesspool': 'szambo', 'telephone': 'telefon',
          'internet': 'internet', 'cable_television': 'telewizja kablowa', 'heating': 'ogrzewanie'}
 DOJAZD = {'asphalt': 'asfaltowy', 'hard_surfaced': 'utwardzony', 'soft_surfaced': 'nieutwardzony', 'field': 'polny'}
-PRZEZNACZENIE = {'office': 'biurowe', 'service': 'usługowe', 'retail': 'handlowe', 'shop': 'handlowe', 'commercial': 'handlowe', 'gastronomy': 'gastronomiczne',
+PRZEZNACZENIE = {'office': 'biurowe', 'services': 'usługowe', 'service': 'usługowe', 'retail': 'handlowe', 'shop': 'handlowe', 'commercial': 'handlowe', 'gastronomy': 'gastronomiczne',
                  'stock': 'magazynowe', 'warehouse': 'magazynowe', 'industrial': 'przemysłowe', 'production': 'produkcyjne', 'hotel': 'hotelowe'}
 BUDYNEK = {'block': 'blok', 'tenement': 'kamienica', 'apartment': 'apartamentowiec', 'house': 'dom', 'detached': 'dom wolnostojący',
            'semi_detached': 'bliźniak', 'ribbon': 'szeregowiec', 'loft': 'loft', 'infill': 'plomba'}
@@ -248,8 +249,51 @@ LOKALI_NAJWYZEJ = 400
 
 def _wartosc(v):
     if isinstance(v, dict): v = v.get('value')
+    if isinstance(v, str): v = re.sub(r'[^\d.,]', '', v).replace(',', '.')
     try: return float(v)
     except (TypeError, ValueError): return None
+
+def _pokoje(p):
+    """'TWO' / 2 / '2' / 'more' → liczba pokoi."""
+    if isinstance(p, bool): return None
+    if isinstance(p, int): return p if 0 < p <= 20 else None
+    if isinstance(p, str):
+        if p.upper() in POKOJE: return POKOJE[p.upper()]
+        return _int(p, 1, 20)
+    return None
+
+def _pietro(f):
+    """'THIRD' / 3 / 'floor_3' / 'ground_floor' / 'GROUND' → numer piętra (parter 0)."""
+    if isinstance(f, bool): return None
+    if isinstance(f, int): return f if -2 <= f <= 80 else None
+    if isinstance(f, str):
+        if f.upper() in PIETRO: return PIETRO[f.upper()]
+        if 'ground' in f.lower() or 'parter' in f.lower(): return 0
+        m = re.search(r'(-?\d+)', f)
+        return int(m.group(1)) if m and -2 <= int(m.group(1)) <= 80 else None
+    return None
+
+def slug_lokalu(x):
+    """Adres lokalu: pole slug albo ostatni człon pola url/href (.../oferta/nazwa-ID…)."""
+    if isinstance(x.get('slug'), str) and kod(x['slug']): return x['slug']
+    for k in ('url', 'href', 'link'):
+        v = x.get(k)
+        if isinstance(v, str):
+            m = re.search(r'/oferta/([\w\-]+-ID[0-9A-Za-z]+)', v)
+            if m: return m.group(1)
+    return ''
+
+def cecha_lokalu(x, *klucze):
+    """Wartość z listy characteristics lokalu (strona inwestycji podaje tam cenę, metraż, pokoje, piętro; sprawdzone 2.12)."""
+    for c in x.get('characteristics') or []:
+        if isinstance(c, dict) and str(c.get('key', '')).lower() in klucze and c.get('value') not in (None, ''): return c['value']
+    return None
+
+def cena_lokalu(x):
+    return _wartosc(x.get('totalPrice')) or _wartosc(x.get('price')) or _wartosc(cecha_lokalu(x, 'price'))
+
+def metraz_lokalu(x):
+    return _wartosc(x.get('areaInSquareMeters')) or _wartosc(x.get('area')) or _wartosc(cecha_lokalu(x, 'm', 'area'))
 
 def lokale_inwestycji(dane):
     """Słowniki lokali z danych strony inwestycji (rekurencyjnie, bez zgadywania struktury)."""
@@ -258,9 +302,8 @@ def lokale_inwestycji(dane):
         x = stos.pop()
         if isinstance(x, list): stos.extend(x); continue
         if not isinstance(x, dict): continue
-        slug = x.get('slug') if isinstance(x.get('slug'), str) else ''
-        cena = _wartosc(x.get('totalPrice')) or _wartosc(x.get('price'))
-        m2 = _wartosc(x.get('areaInSquareMeters')) or _wartosc(x.get('area'))
+        slug = slug_lokalu(x)
+        cena, m2 = cena_lokalu(x), metraz_lokalu(x)
         if kod(slug) and cena and m2 and x.get('estate') != 'INVESTMENT' and slug not in widziane:
             widziane.add(slug); wynik.append(x); continue
         stos.extend(x.values())
@@ -276,11 +319,11 @@ def rekord_lokalu(u, kafel):
     """Lokal z inwestycji → rekord jak z listy; położenie, powiat i zdjęcie (gdy lokal go nie ma) z kafelka inwestycji."""
     if u.get('hidePrice'): return None
     baza = polozenie_kafla(kafel)
-    cena, m2 = _wartosc(u.get('totalPrice')) or _wartosc(u.get('price')), _wartosc(u.get('areaInSquareMeters')) or _wartosc(u.get('area'))
+    cena, m2 = cena_lokalu(u), metraz_lokalu(u)
     if not cena or not m2 or cena < 10000: return None
-    p = u.get('roomsNumber'); pk = POKOJE.get(p) if isinstance(p, str) else (p if isinstance(p, int) else None)
-    f = u.get('floorNumber') or u.get('floor'); pt = PIETRO.get(f) if isinstance(f, str) else (f if isinstance(f, int) else None)
-    slug = u['slug']
+    pk = _pokoje(next((u[k] for k in ('roomsNumber', 'rooms', 'roomsNum') if u.get(k) is not None), cecha_lokalu(u, 'rooms_num')))
+    pt = _pietro(next((u[k] for k in ('floorNumber', 'floor', 'floorNo') if u.get(k) is not None), cecha_lokalu(u, 'floor_no')))
+    slug = slug_lokalu(u)
     r = {**baza,
          'portalId': kod(slug), 'url': 'https://www.otodom.pl/pl/oferta/' + slug, 'cena': int(cena), 'm2': m2, 'pokoje': pk, 'pietro': pt,
          'tytul': (u.get('title') or kafel.get('title') or '').strip(), 'typ': 'sprzedaz', 'rynek': 'pierwotny', 'inwestycja': (kafel.get('title') or '').strip()[:120]}
