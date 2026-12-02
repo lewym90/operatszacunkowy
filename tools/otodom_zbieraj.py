@@ -88,6 +88,64 @@ def rok_z(ad, opis):
 def meble(opis):
     return bool(re.search(r'(?<!nie)(?<!nie )umeblowan|w pełni wyposażon\w* w meble', opis, re.I)) and not re.search(r'nieumeblowan|bez mebli', opis, re.I)
 
+# Dodatkowe pola z pełnego odczytu ogłoszenia (2.12.2026, prośba właściciela): pomagają ocenić ogłoszenie dla szukającego klienta
+# w Mojej Agencji. Tylko pola techniczne; nic o ogłoszeniodawcy. Portal podaje je w ad.target (klucze z wielkiej litery) albo w ad.characteristics.
+EXTRAS = {'lift': 'winda', 'balcony': 'balkon', 'terrace': 'taras', 'garage': 'garaz', 'garden': 'ogrod', 'air_conditioning': 'klima',
+          'basement': 'piwnica', 'separate_kitchen': 'kuchnia', 'two_storey': 'dwupoziomowe'}
+BUDYNEK = {'block': 'blok', 'tenement': 'kamienica', 'apartment': 'apartamentowiec', 'house': 'dom', 'detached': 'dom wolnostojący',
+           'semi_detached': 'bliźniak', 'ribbon': 'szeregowiec', 'loft': 'loft', 'infill': 'plomba'}
+OGRZEWANIE = {'urban': 'miejskie', 'gas': 'gazowe', 'electrical': 'elektryczne', 'boiler_room': 'kotłownia', 'tiled_stove': 'piece kaflowe', 'other': 'inne'}
+
+def pole_ad(ad, klucz):
+    """Wartość pola ogłoszenia: ad.target['Klucz'] albo ad.characteristics[key=klucz]; lista → pierwszy element tylko tam, gdzie trzeba."""
+    t = (ad.get('target') or {})
+    for k in (klucz, klucz.lower(), klucz[:1].upper() + klucz[1:].lower()):
+        if t.get(k) not in (None, '', []): return t[k]
+    for c in ad.get('characteristics') or []:
+        if isinstance(c, dict) and str(c.get('key', '')).lower() == klucz.lower() and c.get('value') not in (None, ''): return c['value']
+    return None
+
+def _int(v, lo, hi):
+    try: v = int(float(str(v).replace(' ', '').replace(',', '.')))
+    except (TypeError, ValueError): return None
+    return v if lo <= v <= hi else None
+
+def _lista(v):
+    if isinstance(v, list): return [str(x) for x in v]
+    return [x.strip() for x in str(v or '').strip('[]').replace('"', '').replace("'", '').split(',') if x.strip()]
+
+def zwierzeta(opis):
+    """True: zwierzęta mile widziane; False: bez zwierząt; None: opis nic nie mówi."""
+    if re.search(r'bez zwierz|zwierz\w* (?:nie są |nie )?(?:akceptowan|dozwolon)\w*\s*(?:nie|-)|nie akceptujemy zwierz|zakaz\w* (?:posiadania |trzymania )?zwierz|nie dla (?:os[oó]b )?ze? zwierz|zwierz\w* nie (?:są )?(?:akceptowan|dozwolon|mile)', opis, re.I): return False
+    if re.search(r'zwierz\w* (?:są |też |również )?(?:mile widzian|akceptowan|dozwolon|ok\b)|przyjazn\w* zwierz|pet[ -]?friendly|można (?:mieć |z )?(?:psa|kota|zwierz)', opis, re.I): return True
+    return None
+
+def dodatki(ad, opis=''):
+    """Kaucja, dostępne od, liczba pięter budynku, rodzaj budynku, ogrzewanie, cechy z listy udogodnień, zwierzęta (z opisu)."""
+    out = {}
+    k = _int(pole_ad(ad, 'Deposit'), 1, 500000)
+    if k: out['kaucja'] = k
+    od = str(pole_ad(ad, 'Free_from') or '')
+    if re.match(r'^\d{4}-\d{2}-\d{2}', od): out['odKiedy'] = od[:10]
+    pt = _int(re.sub(r'\D', '', str(pole_ad(ad, 'Building_floors_num') or '')) or None, 0, 80)
+    if pt is not None: out['pieter'] = pt
+    b = next((BUDYNEK[x] for x in _lista(pole_ad(ad, 'Building_type')) if x in BUDYNEK), None)
+    if b: out['budynek'] = b
+    o = next((OGRZEWANIE[x] for x in _lista(pole_ad(ad, 'Heating')) if x in OGRZEWANIE), None)
+    if o: out['ogrzewanie'] = o
+    a = {EXTRAS[x]: 1 for x in _lista(pole_ad(ad, 'Extras_types')) if x in EXTRAS}
+    if a: out['attrs'] = a
+    z = zwierzeta(opis)
+    if z is not None: out['zwierzeta'] = 1 if z else 0
+    return out
+
+POLA_DODATKOW = ('kaucja', 'odKiedy', 'pieter', 'budynek', 'ogrzewanie', 'zwierzeta')
+
+def dopisz_dodatki(r, ad, opis=''):
+    d = dodatki(ad, opis)
+    if 'attrs' in d: r['attrs'] = {**(r.get('attrs') or {}), **d.pop('attrs')}
+    r.update(d)
+
 # ---------- przeglądarka ----------
 def next_data(pg, url):
     for proba in range(3):
@@ -131,6 +189,7 @@ def szczegoly_sprz(pg, r):
     ad = (((d or {}).get('props') or {}).get('pageProps') or {}).get('ad') if d else None
     if not ad: return 'brak'
     t = ad.get('target') or {}; y = rok_z(ad, '')
+    dopisz_dodatki(r, ad, tekst(ad.get('description')))
     rc = czynsz_ad(ad)
     if rc and not r.get('czynsz'): r['czynsz'] = rc
     c = (t.get('Construction_status') or [None])[0]; mk = t.get('MarketType')
@@ -153,6 +212,7 @@ def szczegoly(pg, r):
     if y: r['rok'] = y
     if p: r['parking'] = p
     if meble(opis): r['attrs'] = {'meble': 1}
+    dopisz_dodatki(r, ad, opis)
     r['szcz'] = 1
     return 'ok'
 
@@ -234,7 +294,7 @@ def main():
         if len(nowe) > maxn: raise SystemExit(f'Podejrzanie dużo nowych ({len(nowe)}). Przerywam, nic nie zapisano.')
         # do otwarcia: nowe + (poza Lublinem) wcześniej zebrane, ale jeszcze nieotwarte; najwyżej --max-otwarc w jednym przebiegu, reszta w kolejnych
         dotw = nowe + ([r for r in wsz if r not in nowe and r['portalId'] not in zn['sz']] if a.woj != 'lubelskie' else [])
-        otw = dotw[:a.max_otwarc]; log(f'    otwieram {len(otw)} ogłoszeń najmu (rok, parking, meble, czynsz){f"; pozostałe {len(dotw) - len(otw)} w kolejnych zebraniach" if len(dotw) > len(otw) else ""}')
+        otw = dotw[:a.max_otwarc]; log(f'    otwieram {len(otw)} ogłoszeń najmu (rok, parking, meble, czynsz, kaucja, budynek, udogodnienia){f"; pozostałe {len(dotw) - len(otw)} w kolejnych zebraniach" if len(dotw) > len(otw) else ""}')
         st = {'ok': 0, 'brak': 0}
         for i, r in enumerate(otw[:a.test_szczegoly] if a.test_szczegoly else otw, 1):
             st[szczegoly(pg, r)] += 1; time.sleep(4)
@@ -242,9 +302,10 @@ def main():
         szcz = {x['portalId']: x for x in otw}
         for v in filtry.values():
             for r in v:
-                if r['portalId'] in szcz: r.update({k: szcz[r['portalId']][k] for k in ('rok', 'parking', 'attrs') if k in szcz[r['portalId']]})
+                if r['portalId'] in szcz: r.update({k: szcz[r['portalId']][k] for k in ('rok', 'parking', 'attrs', *POLA_DODATKOW) if k in szcz[r['portalId']]})
         pk = {}
         for r in otw: pk[(r.get('parking') or {}).get('stan', 'brak wzmianki')] = pk.get((r.get('parking') or {}).get('stan', 'brak wzmianki'), 0) + 1
+        log(f'    kaucja {sum(1 for r in otw if r.get("kaucja"))}, dostępne od {sum(1 for r in otw if r.get("odKiedy"))}, zwierzęta w opisie {sum(1 for r in otw if "zwierzeta" in r)}')
         log(f'    odczytano {st["ok"]}, niedostępne {st["brak"]}; rok budowy {sum(1 for r in otw if r.get("rok"))}, umeblowane {sum(1 for r in otw if r.get("attrs"))}, parking {pk}')
         kol = [r for r in inne if r.get('typ') == 'sprzedaz' and r.get('kat') in (None, 'dom') and r['portalId'] not in zn['sz']]
         kol.sort(key=lambda r: (r.get('kat') == 'dom', r.get('rynek') != 'wtorny'))
