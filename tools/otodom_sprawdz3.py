@@ -16,8 +16,8 @@ def dane(pg, url):
 
 
 def opis(x, gl=0):
-    if isinstance(x, dict): return '{' + ', '.join(f'{k}: {opis(v, gl + 1) if gl < 1 else type(v).__name__}' for k, v in x.items() if not k.lower().startswith(PRYWATNE)) + '}'
-    if isinstance(x, list): return f'lista[{len(x)}]' + (' z ' + opis(x[0], gl + 1) if x and gl < 1 else '')
+    if isinstance(x, dict): return '{' + ', '.join(f'{k}: {opis(v, gl + 1) if gl < 3 else type(v).__name__}' for k, v in x.items() if not k.lower().startswith(PRYWATNE)) + '}'
+    if isinstance(x, list): return f'lista[{len(x)}]' + (' z ' + opis(x[0], gl + 1) if x and gl < 3 else '')
     return json.dumps(x, ensure_ascii=False)[:60]
 
 
