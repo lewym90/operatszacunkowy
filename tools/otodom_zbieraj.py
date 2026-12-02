@@ -249,6 +249,7 @@ LOKALI_NAJWYZEJ = 400
 
 def _wartosc(v):
     if isinstance(v, dict): v = v.get('value')
+    if isinstance(v, str): v = re.sub(r'[^\d.,]', '', v).replace(',', '.')
     try: return float(v)
     except (TypeError, ValueError): return None
 
@@ -282,6 +283,18 @@ def slug_lokalu(x):
             if m: return m.group(1)
     return ''
 
+def cecha_lokalu(x, *klucze):
+    """Wartość z listy characteristics lokalu (strona inwestycji podaje tam cenę, metraż, pokoje, piętro; sprawdzone 2.12)."""
+    for c in x.get('characteristics') or []:
+        if isinstance(c, dict) and str(c.get('key', '')).lower() in klucze and c.get('value') not in (None, ''): return c['value']
+    return None
+
+def cena_lokalu(x):
+    return _wartosc(x.get('totalPrice')) or _wartosc(x.get('price')) or _wartosc(cecha_lokalu(x, 'price'))
+
+def metraz_lokalu(x):
+    return _wartosc(x.get('areaInSquareMeters')) or _wartosc(x.get('area')) or _wartosc(cecha_lokalu(x, 'm', 'area'))
+
 def lokale_inwestycji(dane):
     """Słowniki lokali z danych strony inwestycji (rekurencyjnie, bez zgadywania struktury)."""
     wynik, widziane, stos = [], set(), [dane]
@@ -290,8 +303,7 @@ def lokale_inwestycji(dane):
         if isinstance(x, list): stos.extend(x); continue
         if not isinstance(x, dict): continue
         slug = slug_lokalu(x)
-        cena = _wartosc(x.get('totalPrice')) or _wartosc(x.get('price'))
-        m2 = _wartosc(x.get('areaInSquareMeters')) or _wartosc(x.get('area'))
+        cena, m2 = cena_lokalu(x), metraz_lokalu(x)
         if kod(slug) and cena and m2 and x.get('estate') != 'INVESTMENT' and slug not in widziane:
             widziane.add(slug); wynik.append(x); continue
         stos.extend(x.values())
@@ -307,10 +319,10 @@ def rekord_lokalu(u, kafel):
     """Lokal z inwestycji → rekord jak z listy; położenie, powiat i zdjęcie (gdy lokal go nie ma) z kafelka inwestycji."""
     if u.get('hidePrice'): return None
     baza = polozenie_kafla(kafel)
-    cena, m2 = _wartosc(u.get('totalPrice')) or _wartosc(u.get('price')), _wartosc(u.get('areaInSquareMeters')) or _wartosc(u.get('area'))
+    cena, m2 = cena_lokalu(u), metraz_lokalu(u)
     if not cena or not m2 or cena < 10000: return None
-    pk = _pokoje(u.get('roomsNumber') if u.get('roomsNumber') is not None else (u.get('rooms') if u.get('rooms') is not None else u.get('roomsNum')))
-    pt = _pietro(u.get('floorNumber') if u.get('floorNumber') is not None else (u.get('floor') if u.get('floor') is not None else u.get('floorNo')))
+    pk = _pokoje(next((u[k] for k in ('roomsNumber', 'rooms', 'roomsNum') if u.get(k) is not None), cecha_lokalu(u, 'rooms_num')))
+    pt = _pietro(next((u[k] for k in ('floorNumber', 'floor', 'floorNo') if u.get(k) is not None), cecha_lokalu(u, 'floor_no')))
     slug = slug_lokalu(u)
     r = {**baza,
          'portalId': kod(slug), 'url': 'https://www.otodom.pl/pl/oferta/' + slug, 'cena': int(cena), 'm2': m2, 'pokoje': pk, 'pietro': pt,

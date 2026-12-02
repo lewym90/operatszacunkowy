@@ -66,4 +66,10 @@ strona2 = {'props': {'pageProps': {'ad': {'paginatedUnits': {'items': [
 lok2 = sorted((x for x in (Z.rekord_lokalu(u, kafel) for u in Z.lokale_inwestycji(strona2)) if x), key=lambda x: x['cena'])
 assert [(x['portalId'], x['cena'], x['pokoje'], x['pietro']) for x in lok2] == [('ID4u5', 720000, 2, 4), ('ID4u6', 810000, 3, 0)], lok2
 assert Z._pietro('THIRD') == 3 and Z._pietro('floor_10') == 10 and Z._pokoje('MORE') == 10 and Z._pokoje(True) is None
+strona3 = {'props': {'pageProps': {'ad': {'paginatedUnits': {'items': [
+    {'id': 1, 'slug': '', 'title': '', 'url': 'https://www.otodom.pl/pl/oferta/3-pok-zmyslone-ID4u7', 'characteristics': [
+        {'key': 'price', 'value': '650 000 zł'}, {'key': 'm', 'value': '52.03'}, {'key': 'rooms_num', 'value': '3'}, {'key': 'floor_no', 'value': 'floor_2'}]},
+    {'id': 2, 'slug': '', 'url': 'https://www.otodom.pl/pl/oferta/2-pok-zmyslone-ID4u8', 'characteristics': [{'key': 'm', 'value': '40'}]}]}}}}}
+lok3 = [x for x in (Z.rekord_lokalu(u, kafel) for u in Z.lokale_inwestycji(strona3)) if x]
+assert [(x['portalId'], x['cena'], x['m2'], x['pokoje'], x['pietro'], x['tytul']) for x in lok3] == [('ID4u7', 650000, 52.03, 3, 2, 'Osiedle Zmyślone')], lok3
 print('otodom_poprawki: OK')
