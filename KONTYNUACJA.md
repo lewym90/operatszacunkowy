@@ -344,3 +344,6 @@ Nie teraz: prognozy cen (najpierw walidacja, dane tylko z okresu wzrostu), wycen
 ## 13. Inne aplikacje właściciela
 
 Poza OPERAT SZACUNKOWY właściciel prowadzi inne projekty (warsztat, auta/push, nawigacja, forge, „znajomy”, zakupy, migracja serwera). Ten plik dotyczy WYŁĄCZNIE aplikacji OPERAT SZACUNKOWY. Dla pozostałych potrzebne są osobne pliki przekazania.
+
+**Dodatkowe pola zbierania (1.33.2, 2.12, prośba właściciela):** pełny odczyt nowych ogłoszeń (najem mieszkań i otwierane ogłoszenia sprzedaży) zapisuje też `kaucja`, `odKiedy` (dostępne od), `pieter` (piętra budynku), `budynek` (blok, kamienica…), `ogrzewanie`, udogodnienia z `Extras_types` do `attrs` (winda, balkon, taras, garaż, ogród, klima, piwnica, kuchnia, dwupoziomowe) i `zwierzeta` (1/0 tylko, gdy opis mówi wprost; opisu nie zapisujemy). Źródło: `ad.target` albo `ad.characteristics` (`pole_ad`). Po co: Moja Agencja uzupełnia tymi danymi ogłoszenia z powiadomień e-mail portali i lepiej ocenia je dla szukających klientów (czyta kolekcję ofert z serwera synchronizacji). Klucze `target` sprawdzone tylko na danych testowych — po pierwszym nocnym zebraniu zajrzeć do logu („kaucja N, dostępne od N…”); same zera = inne nazwy pól u portalu. Test: `test/otodom_reguly_test.py`.
+

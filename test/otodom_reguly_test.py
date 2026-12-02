@@ -20,3 +20,15 @@ assert Z.zdjecie({'images': [{'url': U}, {'url': U + '2'}]}) == U + ';s=320x240'
 assert Z.zdjecie({'images': [{'small': 'https://x/s.jpg', 'url': U}]}) == 'https://x/s.jpg', 'stary format: small'
 assert Z.zdjecie({'images': []}) is None and Z.zdjecie({}) is None, 'bez zdjęcia'
 print('otodom_reguly: OK')
+# Dodatkowe pola z ogłoszenia (2.12.2026): kaucja, dostępne od, piętra budynku, budynek, ogrzewanie, udogodnienia, zwierzęta
+ad = {'target': {'Deposit': '15000', 'Free_from': '2026-12-01', 'Building_floors_num': '4', 'Building_type': ['block'], 'Heating': ['urban'],
+                 'Extras_types': ['balcony', 'lift', 'garage', 'terrace', 'two_storey', 'nieznane']}}
+assert Z.dodatki(ad, 'Zwierzęta mile widziane.') == {'kaucja': 15000, 'odKiedy': '2026-12-01', 'pieter': 4, 'budynek': 'blok', 'ogrzewanie': 'miejskie',
+                                                     'attrs': {'balkon': 1, 'winda': 1, 'garaz': 1, 'taras': 1, 'dwupoziomowe': 1}, 'zwierzeta': 1}
+assert Z.dodatki({'characteristics': [{'key': 'deposit', 'value': '3000'}, {'key': 'building_floors_num', 'value': 'floor_10'}]}) == {'kaucja': 3000, 'pieter': 10}
+assert Z.dodatki({'target': {'Deposit': 'brak', 'Free_from': 'od zaraz', 'Heating': 'gas'}}) == {'ogrzewanie': 'gazowe'}
+assert Z.dodatki({}) == {}
+assert Z.zwierzeta('Mieszkanie bez zwierząt.') is False and Z.zwierzeta('Nie akceptujemy zwierząt') is False and Z.zwierzeta('Pet friendly!') is True
+assert Z.zwierzeta('Zwierzęta akceptowane') is True and Z.zwierzeta('Blisko park.') is None
+r = {'attrs': {'meble': 1}}; Z.dopisz_dodatki(r, {'target': {'Extras_types': ['lift'], 'Deposit': 2000}}); assert r == {'attrs': {'meble': 1, 'winda': 1}, 'kaucja': 2000}
+print('otodom_dodatki: OK')
