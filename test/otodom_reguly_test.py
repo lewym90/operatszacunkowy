@@ -57,3 +57,13 @@ T = 20 * 86400
 assert Z.do_otwarcia_inwestycje([k1, k2, k3], {'a': T - 86400, 'b': 5}, T, 5) == [k3, k2], 'nigdy nieotwierane najpierw, potem najstarsze; świeże pomijane'
 assert len(Z.do_otwarcia_inwestycje([k1, k2, k3], {}, T, 2)) == 2, 'limit na noc'
 print('otodom_rozszerzenie: OK')
+# Poprawki po sprawdzeniu na serwerze (2.12.2026): kody lokali, adres lokalu w polu url, piętro/pokoje w innych formatach
+assert Z.dodatki({'target': {'Use_types': ['services', 'office', 'retail', 'gastronomy', 'hotel'], 'Extras_types': ['parking', 'asphalt_access', 'heating', 'shop_window', 'elevator']}}) == \
+    {'przeznaczenie': ['usługowe', 'biurowe', 'handlowe', 'gastronomiczne', 'hotelowe'], 'attrs': {'garaz': 1, 'witryna': 1, 'winda': 1}}
+strona2 = {'props': {'pageProps': {'ad': {'paginatedUnits': {'items': [
+    {'url': 'https://www.otodom.pl/pl/oferta/m5-destino-ID4u5', 'price': {'value': 720000}, 'area': 48.2, 'rooms': '2', 'floor': 'floor_4'},
+    {'href': '/pl/oferta/m6-destino-ID4u6', 'totalPrice': 810000, 'areaInSquareMeters': 55, 'roomsNumber': 3, 'floorNumber': 'ground_floor'}]}}}}}
+lok2 = sorted((x for x in (Z.rekord_lokalu(u, kafel) for u in Z.lokale_inwestycji(strona2)) if x), key=lambda x: x['cena'])
+assert [(x['portalId'], x['cena'], x['pokoje'], x['pietro']) for x in lok2] == [('ID4u5', 720000, 2, 4), ('ID4u6', 810000, 3, 0)], lok2
+assert Z._pietro('THIRD') == 3 and Z._pietro('floor_10') == 10 and Z._pokoje('MORE') == 10 and Z._pokoje(True) is None
+print('otodom_poprawki: OK')
