@@ -365,18 +365,55 @@ def liczba_stron(d):
         stos.extend(x.values())
     return None
 
-def inwestycja(pg, kafel, stron=INW_STRON):
-    """Lokale inwestycji ze wszystkich stron (?page=N); kończy, gdy strona nie daje nowych lokali."""
+NASTEPNA = ('button[aria-label*="następn" i]', 'a[aria-label*="następn" i]', 'button[aria-label*="next" i]', 'a[aria-label*="next" i]',
+            '[data-cy*="pagination"] [data-cy*="next" i]', '[data-testid*="pagination"] [data-testid*="next" i]')
+ZGODA = ('#onetrust-accept-btn-handler', 'button:has-text("Akceptuję")')
+
+def _klik(pg, nr):
+    """Klika w stronie inwestycji „następna strona” albo numer strony `nr`; zwraca użyty selektor albo None."""
+    for sel in NASTEPNA + (f'nav >> role=button[name="{nr}"]', f'nav >> role=link[name="{nr}"]', f'[data-cy*="pagination"] >> text="{nr}"'):
+        try:
+            el = pg.locator(sel).first
+            if el.count() and el.is_enabled(timeout=2000):
+                el.scroll_into_view_if_needed(timeout=5000); el.click(timeout=5000); return sel
+        except Exception: pass
+    return None
+
+def inwestycja(pg, kafel, stron=INW_STRON, slad=None):
+    """Lokale inwestycji ze wszystkich stron. Strona 1 z danych strony; kolejne tak, jak robi to człowiek:
+    klik „następna” na stronie inwestycji i odczyt lokali z odpowiedzi, którą strona sama pobiera.
+    Kończy, gdy kolejna strona nie daje nowych lokali. `slad` (lista) dostaje opis kroków do sprawdzeń."""
     adres = 'https://www.otodom.pl/pl/oferta/' + kafel['slug']
     st, d = next_data(pg, adres)
     if not d: return None
     wynik = {x['portalId']: x for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(d)) if x}
-    ile = min(liczba_stron(d) or stron, stron)
-    for nr in range(2, ile + 1):
-        time.sleep(4); st, d = next_data(pg, f'{adres}?page={nr}')
-        nowe = {x['portalId']: x for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(d or {})) if x and x['portalId'] not in wynik}
-        if not nowe: break
-        wynik.update(nowe)
+    ile = min(liczba_stron(d) or 1, stron)
+    if ile < 2: return list(wynik.values())
+    odp = []
+    def lap(r):
+        try:
+            if 'otodom' in r.url and 'json' in (r.headers.get('content-type') or ''): odp.append((r.url, r.json()))
+        except Exception: pass
+    pg.on('response', lap)
+    try:
+        for sel in ZGODA:
+            try: pg.click(sel, timeout=3000); break
+            except Exception: pass
+        for nr in range(2, ile + 1):
+            odp.clear(); sel = _klik(pg, nr); time.sleep(5)
+            nowe = {}
+            m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', pg.content(), re.S)
+            if m:
+                try: odp.append(('strona ' + pg.url, json.loads(m.group(1))))
+                except ValueError: pass
+            for url, j in odp:
+                for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(j)):
+                    if x and x['portalId'] not in wynik: nowe[x['portalId']] = x
+            if slad is not None: slad.append(f'strona {nr}: klik {sel!r}, odpowiedzi {len(odp)}, nowe lokale {len(nowe)}' + (f', z {re.sub(r"[?].*", "", odp[0][0])[-80:]}' if odp else ''))
+            if not nowe: break
+            wynik.update(nowe)
+    finally:
+        pg.remove_listener('response', lap)
     return list(wynik.values())
 
 # ---------- aplikacja ----------
