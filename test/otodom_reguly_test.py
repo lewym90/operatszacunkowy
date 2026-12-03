@@ -73,3 +73,22 @@ strona3 = {'props': {'pageProps': {'ad': {'paginatedUnits': {'items': [
 lok3 = [x for x in (Z.rekord_lokalu(u, kafel) for u in Z.lokale_inwestycji(strona3)) if x]
 assert [(x['portalId'], x['cena'], x['m2'], x['pokoje'], x['pietro'], x['tytul']) for x in lok3] == [('ID4u7', 650000, 52.03, 3, 2, 'Osiedle Zmyślone')], lok3
 print('otodom_poprawki: OK')
+# Kolejne strony lokali z inwestycji (3.12.2026)
+def _str(nr, ile, stron=None):
+    it = [{'url': f'https://www.otodom.pl/pl/oferta/m-ID4p{nr}x{i}', 'characteristics': [{'key': 'price', 'value': str(500000 + i)}, {'key': 'm', 'value': '50'}]} for i in range(ile)]
+    pu = {'items': it, 'pagination': {'totalPages': stron} if stron else {}}
+    return {'props': {'pageProps': {'ad': {'paginatedUnits': pu}}}}
+assert Z.liczba_stron(_str(1, 10, 4)) == 4 and Z.liczba_stron(_str(1, 10)) is None
+assert Z.liczba_stron({'x': {'paginatedUnits': {'items': [], 'pagination': {'totalItems': 32, 'itemsPerPage': 10}}}}) == 4
+strony = {'': _str(1, 10, 4), '?page=2': _str(2, 10, 4), '?page=3': _str(3, 10, 4), '?page=4': _str(4, 2, 4)}
+odw = []
+def _nd(pg, url):
+    k = url.split('osiedle-zmyslone-ID4inw')[1]; odw.append(k); return 200, strony.get(k)
+Z.next_data, _stare, Z.time.sleep = _nd, Z.next_data, (lambda s: None)
+assert len(Z.inwestycja(None, kafel)) == 32 and odw == ['', '?page=2', '?page=3', '?page=4']
+odw.clear(); strony = {'': _str(1, 10), '?page=2': _str(1, 10)}
+assert len(Z.inwestycja(None, kafel)) == 10 and odw == ['', '?page=2'], 'bez liczby stron: koniec, gdy strona nie daje nowych lokali'
+odw.clear(); strony = {'': _str(1, 10, 50), **{f'?page={n}': _str(n, 10, 50) for n in range(2, 51)}}
+assert len(Z.inwestycja(None, kafel)) == 10 * Z.INW_STRON and len(odw) == Z.INW_STRON, 'limit stron'
+Z.next_data = _stare
+print('otodom_strony_inwestycji: OK')

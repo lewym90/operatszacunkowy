@@ -346,10 +346,38 @@ def do_otwarcia_inwestycje(kafle, st, teraz, najwyzej):
     stare.sort(key=lambda k: st.get(k['slug'], 0))
     return stare[:najwyzej]
 
-def inwestycja(pg, kafel):
-    st, d = next_data(pg, 'https://www.otodom.pl/pl/oferta/' + kafel['slug'])
+INW_STRON = 8  # najwyżej tyle stron lokali jednej inwestycji (po 10 lokali)
+
+def liczba_stron(d):
+    """Liczba stron lokali z `paginatedUnits.pagination` (różne nazwy pól); None, gdy nie wiadomo."""
+    stos = [d]
+    while stos:
+        x = stos.pop()
+        if isinstance(x, list): stos.extend(x); continue
+        if not isinstance(x, dict): continue
+        p = (x.get('paginatedUnits') or {}).get('pagination') if isinstance(x.get('paginatedUnits'), dict) else None
+        if isinstance(p, dict):
+            for k in ('totalPages', 'pageCount', 'pages'):
+                if isinstance(p.get(k), int) and p[k] > 0: return p[k]
+            tot, na = p.get('totalItems') or p.get('total') or p.get('totalResults'), p.get('itemsPerPage') or p.get('limit') or p.get('perPage')
+            if isinstance(tot, int) and isinstance(na, int) and na > 0: return -(-tot // na)
+            return None
+        stos.extend(x.values())
+    return None
+
+def inwestycja(pg, kafel, stron=INW_STRON):
+    """Lokale inwestycji ze wszystkich stron (?page=N); kończy, gdy strona nie daje nowych lokali."""
+    adres = 'https://www.otodom.pl/pl/oferta/' + kafel['slug']
+    st, d = next_data(pg, adres)
     if not d: return None
-    return [x for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(d)) if x]
+    wynik = {x['portalId']: x for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(d)) if x}
+    ile = min(liczba_stron(d) or stron, stron)
+    for nr in range(2, ile + 1):
+        time.sleep(4); st, d = next_data(pg, f'{adres}?page={nr}')
+        nowe = {x['portalId']: x for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(d or {})) if x and x['portalId'] not in wynik}
+        if not nowe: break
+        wynik.update(nowe)
+    return list(wynik.values())
 
 # ---------- aplikacja ----------
 def otworz_aplikacje(ctx, app, sync, key):
