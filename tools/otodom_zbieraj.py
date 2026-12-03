@@ -330,9 +330,12 @@ def rekord_lokalu(u, kafel):
     if (f := zdjecie(u)): r['foto'] = f
     return {k: v for k, v in r.items() if v is not None}
 
+INW_WERSJA = 2  # 3.12.2026: zbieramy wszystkie strony lokali — inwestycje otwarte wcześniej (tylko 1. strona) otwieramy ponownie
+
 def stan_inwestycji():
-    try: return json.load(open(INW_STAN))
-    except (OSError, ValueError): return {}
+    try: st = json.load(open(INW_STAN))
+    except (OSError, ValueError): st = {}
+    return st if isinstance(st, dict) and st.get('_wersja') == INW_WERSJA else {'_wersja': INW_WERSJA}
 
 def zapisz_stan_inwestycji(st):
     try:
@@ -365,53 +368,51 @@ def liczba_stron(d):
         stos.extend(x.values())
     return None
 
-NASTEPNA = ('button[aria-label*="następn" i]', 'a[aria-label*="następn" i]', 'button[aria-label*="next" i]', 'a[aria-label*="next" i]',
-            '[data-cy*="pagination"] [data-cy*="next" i]', '[data-testid*="pagination"] [data-testid*="next" i]')
 ZGODA = ('#onetrust-accept-btn-handler', 'button:has-text("Akceptuję")')
+ZAPYTANIE_LOKALI = 'operationName=PaginatedInvestmentUnits'  # zapytanie, którym strona inwestycji sama pobiera kolejną stronę lokali (sprawdzone 3.12.2026)
 
 def _klik(pg, nr):
-    """Klika w stronie inwestycji „następna strona” albo numer strony `nr`; zwraca użyty selektor albo None."""
-    for sel in NASTEPNA + (f'nav >> role=button[name="{nr}"]', f'nav >> role=link[name="{nr}"]', f'[data-cy*="pagination"] >> text="{nr}"'):
+    """Klika na stronie inwestycji numer strony `nr` albo „Następna strona”; zwraca, co kliknięto, albo None."""
+    for opis, el in ((f'numer {nr}', lambda: pg.get_by_role('button', name=str(nr), exact=True)),
+                     ('następna', lambda: pg.get_by_role('button', name='Następna strona'))):
         try:
-            el = pg.locator(sel).first
-            if el.count() and el.is_enabled(timeout=2000):
-                el.scroll_into_view_if_needed(timeout=5000); el.click(timeout=5000); return sel
+            e = el().first
+            if e.count() and e.is_enabled(timeout=2000):
+                e.scroll_into_view_if_needed(timeout=5000); e.click(timeout=5000); return opis
         except Exception: pass
     return None
 
 def inwestycja(pg, kafel, stron=INW_STRON, slad=None):
     """Lokale inwestycji ze wszystkich stron. Strona 1 z danych strony; kolejne tak, jak robi to człowiek:
-    klik „następna” na stronie inwestycji i odczyt lokali z odpowiedzi, którą strona sama pobiera.
-    Kończy, gdy kolejna strona nie daje nowych lokali. `slad` (lista) dostaje opis kroków do sprawdzeń."""
+    klik w numer strony i odczyt odpowiedzi, którą strona sama pobiera (ZAPYTANIE_LOKALI).
+    Każdy kłopot kończy na tym, co już zebrane (co najmniej pierwsza strona). `slad` (lista) dostaje opis kroków."""
     adres = 'https://www.otodom.pl/pl/oferta/' + kafel['slug']
     st, d = next_data(pg, adres)
     if not d: return None
     wynik = {x['portalId']: x for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(d)) if x}
     ile = min(liczba_stron(d) or 1, stron)
     if ile < 2: return list(wynik.values())
-    odp = []
-    def lap(r):
-        try:
-            if 'otodom' in r.url and 'json' in (r.headers.get('content-type') or ''): odp.append((r.url, r.json()))
-        except Exception: pass
+    odp = []; lap = lambda r: odp.append(r) if ZAPYTANIE_LOKALI in r.url else None  # w obsłudze zdarzenia tylko zapis (sync API)
     pg.on('response', lap)
     try:
         for sel in ZGODA:
             try: pg.click(sel, timeout=3000); break
             except Exception: pass
+        pg.wait_for_timeout(2000)
         for nr in range(2, ile + 1):
-            odp.clear(); sel = _klik(pg, nr); time.sleep(5)
-            nowe = {}
-            m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', pg.content(), re.S)
-            if m:
-                try: odp.append(('strona ' + pg.url, json.loads(m.group(1))))
-                except ValueError: pass
-            for url, j in odp:
-                for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(j)):
-                    if x and x['portalId'] not in wynik: nowe[x['portalId']] = x
-            if slad is not None: slad.append(f'strona {nr}: klik {sel!r}, odpowiedzi {len(odp)}, nowe lokale {len(nowe)}' + (f', z {re.sub(r"[?].*", "", odp[0][0])[-80:]}' if odp else ''))
+            odp.clear(); co = _klik(pg, nr); nowe, czytane = {}, 0
+            for _ in range(15 if co else 0):  # do 15 s na odpowiedź strony
+                pg.wait_for_timeout(1000)
+                for r in odp[czytane:]:
+                    try: j = r.json()
+                    except Exception: continue
+                    for x in (rekord_lokalu(u, kafel) for u in lokale_inwestycji(j)):
+                        if x and x['portalId'] not in wynik: nowe[x['portalId']] = x
+                czytane = len(odp)
+                if nowe: break
+            if slad is not None: slad.append(f'strona {nr}: {co or "nie kliknięto"}, odpowiedzi {len(odp)}, nowe lokale {len(nowe)}')
             if not nowe: break
-            wynik.update(nowe)
+            wynik.update(nowe); pg.wait_for_timeout(2000)
     finally:
         pg.remove_listener('response', lap)
     return list(wynik.values())
@@ -528,11 +529,15 @@ def main():
         kafle_inw = [k for k in kafle_inw if not obszar or wobszarze(polozenie_kafla(k))]
         otw_inw = do_otwarcia_inwestycje(kafle_inw, st_inw, teraz, a.max_inwestycji)
         log(f'    rynek pierwotny: inwestycji na liście {len(kafle_inw)}, otwieram {len(otw_inw)} (każdą co {INW_CO_ILE_DNI} dni)'); lok, puste = [], 0
+        dalsze = [0, 0]
         for i, k in enumerate(otw_inw, 1):
-            u = inwestycja(pg, k); time.sleep(4)
+            slad = []; u = inwestycja(pg, k, slad=slad); time.sleep(4)
             if u is None: continue
             puste += not u; lok += u; st_inw[k['slug']] = teraz
+            if slad: dalsze[0] += 1; dalsze[1] += sum(int(x.rsplit(' ', 1)[1]) for x in slad if 'nowe lokale' in x)
+            if slad and dalsze[0] <= 3: log('      ' + ' | '.join(slad))
             if i % 20 == 0: log(f'    {i}/{len(otw_inw)}')
+        log(f'    dalsze strony lokali: inwestycji z wieloma stronami {dalsze[0]}, dociągnięte lokale {dalsze[1]}')
         widz = {r['portalId'] for r in inne}; lok = [r for r in {x['portalId']: x for x in lok}.values() if r['portalId'] not in widz]
         for r in lok: r['woj'] = a.woj; r['portalId'] = zn['m'].get(r['portalId']) or r['portalId']
         inne += lok; log(f'    lokale z inwestycji: {len(lok)} (inwestycje bez rozpoznanych lokali: {puste})')

@@ -81,7 +81,7 @@ def _str(nr, ile, stron=None):
 assert Z.liczba_stron(_str(1, 10, 4)) == 4 and Z.liczba_stron(_str(1, 10)) is None
 assert Z.liczba_stron({'x': {'paginatedUnits': {'items': [], 'pagination': {'totalItems': 32, 'itemsPerPage': 10}}}}) == 4
 class _Odp:
-    def __init__(s, j): s.url, s.headers, s._j = 'https://www.otodom.pl/api/x?page=2', {'content-type': 'application/json'}, j
+    def __init__(s, j, q='PaginatedInvestmentUnits'): s.url, s._j = f'https://www.otodom.pl/api/query?operationName={q}&variables=x', j
     def json(s): return s._j
 class _El:
     def __init__(s, pg, ok): s.pg, s.ok = pg, ok
@@ -90,27 +90,35 @@ class _El:
     def count(s): return 1 if s.ok else 0
     def is_enabled(s, timeout=0): return True
     def scroll_into_view_if_needed(s, timeout=0): pass
-    def click(s, timeout=0):
-        s.pg.nr += 1; j = s.pg.strony.get(s.pg.nr)
-        if j is not None:
-            for f in s.pg.sl: f(_Odp(j))
+    def click(s, timeout=0): s.pg.nr += 1; s.pg.czeka = True
 class _Pg:
-    url = 'https://www.otodom.pl/pl/oferta/osiedle-zmyslone-ID4inw'
-    def __init__(s, strony): s.strony, s.nr, s.sl = strony, 1, []
+    def __init__(s, strony, numery=True, start=None): s.strony, s.nr, s.czeka, s.numery, s.sl, s.start = strony, 1, False, numery, [], start
     def on(s, ev, f): s.sl.append(f)
     def remove_listener(s, ev, f): s.sl.remove(f)
     def click(s, sel, timeout=0): raise Exception('brak okna zgody')
-    def locator(s, sel): return _El(s, 'następn' in sel and 'button' in sel)
-    def content(s): return '<html></html>'
+    def get_by_role(s, rola, name='', exact=False): return _El(s, rola == 'button' and (name == 'Następna strona' or (s.numery and name.isdigit())))
+    def wait_for_timeout(s, ms):
+        if s.czeka:  # strona po kliknięciu: najpierw inne zapytanie i (czasem) powtórka strony 1, potem właściwa odpowiedź
+            s.czeka = False
+            for f in list(s.sl):
+                f(_Odp({}, 'GetUser'))
+                if s.start: f(_Odp(s.strony[1]))
+                if s.nr in s.strony: f(_Odp(s.strony[s.nr]))
 Z.next_data, _stare, Z.time.sleep = (lambda pg, url: (200, pg.strony[1])), Z.next_data, (lambda s: None)
 pg = _Pg({1: _str(1, 10, 4), 2: _str(2, 10, 4), 3: _str(3, 10, 4), 4: _str(4, 2, 4)}); slad = []
-assert len(Z.inwestycja(pg, kafel, slad=slad)) == 32 and pg.nr == 4 and not pg.sl, slad
-assert slad[0].startswith("strona 2: klik 'button[aria-label*=\"następn\" i]', odpowiedzi 1, nowe lokale 10"), slad
+assert len(Z.inwestycja(pg, kafel, slad=slad)) == 32 and pg.nr == 4, slad
+assert slad == ['strona 2: numer 2, odpowiedzi 1, nowe lokale 10', 'strona 3: numer 3, odpowiedzi 1, nowe lokale 10', 'strona 4: numer 4, odpowiedzi 1, nowe lokale 2'] and not pg.sl, slad
+pg = _Pg({1: _str(1, 10, 4), 2: _str(2, 10, 4), 3: _str(3, 10, 4)}, numery=False)
+assert len(Z.inwestycja(pg, kafel)) == 30, 'bez numerów: przycisk „Następna strona”; strona 4 bez odpowiedzi kończy na zebranym'
 pg = _Pg({1: _str(1, 10, 4), 2: _str(1, 10, 4)})
 assert len(Z.inwestycja(pg, kafel)) == 10 and pg.nr == 2, 'koniec, gdy kolejna strona nie daje nowych lokali'
 pg = _Pg({1: _str(1, 10, 50), **{n: _str(n, 10, 50) for n in range(2, 51)}})
 assert len(Z.inwestycja(pg, kafel)) == 10 * Z.INW_STRON, 'limit stron'
 pg = _Pg({1: _str(1, 10)})
 assert len(Z.inwestycja(pg, kafel)) == 10 and pg.nr == 1, 'jedna strona: bez klikania'
+pg = _Pg({1: _str(1, 10, 4)}); slad = []
+assert len(Z.inwestycja(pg, kafel, slad=slad)) == 10 and slad == ['strona 2: numer 2, odpowiedzi 0, nowe lokale 0'] and not pg.sl, 'brak odpowiedzi strony: zostaje pierwsza strona'
+pg = _Pg({1: _str(1, 10, 3), 2: _str(2, 10, 3), 3: _str(3, 5, 3)}, start=True)
+assert len(Z.inwestycja(pg, kafel)) == 25, 'powtórzona odpowiedź strony 1 nie przerywa zbierania'
 Z.next_data = _stare
 print('otodom_strony_inwestycji: OK')
