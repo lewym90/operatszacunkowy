@@ -305,6 +305,7 @@ function kalibruj(r, subject, opts = {}) {
 
 // ---------- NAJEM (oferty z list) ----------
 export function estimateRent(offers, subject, opts = {}) {
+  const offers0 = offers;
   offers = offers.filter(o => !o.kat || o.kat === 'mieszkanie');   // oferty innych kategorii (dom, lokal, hala) nie mieszają się z mieszkaniami
   const notes = [], unused = [], ask = [];
   const pool = offers.filter(o => o.wlaczone !== false && !(o.flagi && o.flagi.length) && o.m2 > 0 && o.cena > 0);
@@ -313,7 +314,8 @@ export function estimateRent(offers, subject, opts = {}) {
   const sNowe = subject.rok == null ? null : subject.rok >= 2018 ? 1 : 0;
   const sWys = subject.standard ? (subject.standard === 'wysoki' ? 1 : 0) : null;
   const sAttr = {}; for (const [k] of ATTRS) { const v = k === 'meble' ? (subject.meble === 'tak' ? 1 : subject.meble === 'nie' ? 0 : null) : (subject.attrs ? subject.attrs[k] ?? null : null); sAttr[k] = v; }
-  const L = learnPremiums(pool);
+  // opts.memo (WeakMap) i opts.wMul: tylko testy kalibracji (tools/kalibracja.mjs) — ta sama pula uczenia liczy model raz; mnożnik wagi oferty
+  const M0 = opts.memo && opts.memo.get(offers0), L = M0 ? M0.L : learnPremiums(pool);
   const use = { nowe: L.ok && L.nowe.sig && sNowe != null, wysoki: L.ok && L.wysoki.sig && sWys != null };
   const useA = {}; for (const [k] of ATTRS) useA[k] = L.ok && L.attr[k] && L.attr[k].sig && sAttr[k] != null;
   // Obszar z wieloma miejscowościami (Kraków i okolice): oferty z innej miejscowości mają małą wagę, a gdy w dzielnicy jest za mało ofert,
@@ -342,6 +344,7 @@ export function estimateRent(offers, subject, opts = {}) {
     }
     if (mism) w *= (use.nowe || use.wysoki) && Math.abs(adj) > 0 ? 0.85 : 0.6;   // inny segment: niższa waga
     if (o.own) w *= 2;                              // własna umowa biura: największa waga
+    if (opts.wMul) w *= opts.wMul(o);
     if (w < 0.12) return null;
     const pm2raw = o.cena / o.m2, pm2 = pm2raw * Math.exp(adj);
     return { id: o.id, kind: 'oferta', url: o.url || null, pm2, pm2raw, adjPct: Math.exp(adj) - 1, tags: t, cena: o.cena, czynsz: o.czynsz, m2: o.m2, pokoje: o.pokoje, pietro: o.pietro,
@@ -372,7 +375,8 @@ export function estimateRent(offers, subject, opts = {}) {
   } else unused.push('cechy mieszkania: za mało ofert w bazie, by zmierzyć różnice (minimum 60)');
   const r = summarize(sc, subject, 'Średni czynsz podobnych nieruchomości', { notes, unused });
   // HYBRYDA: model z całej bazy (częściowe uśrednianie dzielnic i ulic) + najbliższe porównania; przedział z rzeczywistych błędów w teście wstecznym
-  const RM = rentModel(pool);
+  const RM = M0 ? M0.RM : rentModel(pool);
+  if (opts.memo && !M0) opts.memo.set(offers0, { L, RM });
   if (r.ok && RM) {
     const sub = { m2: subject.m2, pokoje: subject.pokoje, pietro: subject.pietro, rok: subject.rok, dzielnica: subject.dzielnica, ulica: subject.ulica,
       attrs: { ...(subject.attrs || {}), ...(subject.meble === 'tak' ? { meble: 1 } : subject.meble === 'nie' ? { meble: 0 } : {}) }, wysoki: subject.standard === 'wysoki' ? 1 : subject.standard ? 0 : RM.wysPrev };
@@ -510,9 +514,9 @@ export function estimateRentKat(offers, subject, opts = {}) {
   const sc = pool.map(o => {
     const sz = sizeLog(o.m2, subject.m2, F); if (sz <= 0) return null;
     const sameSt = subject.ulica && o.ulica && streetKey(o.ulica) === streetKey(subject.ulica), sameDz = subject.dzielnica && norm(o.dzielnica) === norm(subject.dzielnica);
-    const loc = (sameSt ? 1 : sameDz ? 0.9 : 0.4) * (mW && o.miasto && norm(o.miasto) !== mW ? 0.15 : 1), w = loc * (0.3 + 0.7 * sz); if (w < 0.08) return null;
+    const loc = (sameSt ? 1 : sameDz ? 0.9 : 0.4) * (mW && o.miasto && norm(o.miasto) !== mW ? 0.15 : 1), w = loc * (0.3 + 0.7 * sz) * (opts.wMul ? opts.wMul(o) : 1); if (w < 0.08) return null;   // opts.wMul, opts.topN: tylko testy
     return { id: o.id, kind: 'oferta', pm2: o.cena / o.m2, cena: o.cena, m2: o.m2, pokoje: null, pietro: null, rok: o.rok || null, opis: [o.ulica, o.dzielnica].filter(Boolean).join(', ') || subject.obszarMiasto || 'Lublin', w, local: !!(sameSt || sameDz), src: o.own ? 'własna umowa' : 'oferta z ogłoszenia' };
-  }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, 40);
+  }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, opts.topN || 40);
   notes.push(`Baza tej kategorii jest mała (${pool.length} pozycji), więc przedział jest szeroki, a pewność niska. Wynik to czynsz za m² z podobnych metrażowo umów i ofert, bez korekt na cechy.`);
   const r = summarize(sc, subject, 'Średni czynsz podobnych nieruchomości', { notes, unused: ['stan i wyposażenie (za mało danych tej kategorii)'], confExtra: ['mała baza kategorii'] });
   if (r.ok) { r.confidence.score = 1; r.confidence.level = 'niska'; }
