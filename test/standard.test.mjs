@@ -8,9 +8,19 @@ const now = { nowTs: Date.UTC(2026, 10, 29) };
 const b = estimateSale(tx, sub(''), now), re = estimateSale(tx, sub('remont'), now), wy = estimateSale(tx, sub('wysoki'), now), db = estimateSale(tx, sub('dobry'), now);
 assert.ok(b.ok && re.ok && wy.ok);
 const near = (a, x) => Math.abs(a - x) < 1e-9;
-assert.ok(near(srodek(re) / srodek(b), 1 + STANDARD_SPRZ.remont.k), 'do remontu: wynik × (1 − 12%)');
-assert.ok(near(srodek(wy) / srodek(b), 1 + STANDARD_SPRZ.wysoki.k), 'wysoki: wynik × (1 + 12%)');
+assert.ok(near(srodek(re) / srodek(b), 1 + STANDARD_SPRZ.remont.k), 'do remontu: wynik × (1 − 11%)');
+assert.ok(near(srodek(wy) / srodek(b), 1 + STANDARD_SPRZ.wysoki.k), 'wysoki: wynik × (1 + 13%)');
 assert.ok(near(srodek(db), srodek(b)), 'dobry = przeciętny stan, bez zmiany');
-assert.ok(re.notes.some(n => /Standard „do remontu”: −12%/.test(n)) && !db.notes.some(n => /^Standard „/.test(n)), 'opis korekty w uwagach');
+assert.ok(re.notes.some(n => /Standard „do remontu”: −11%/.test(n)) && !db.notes.some(n => /^Standard „/.test(n)), 'opis korekty w uwagach');
 assert.ok(near(srodek(estimateSale(tx, sub('wysoki'), { ...now, bezStandardu: true })), srodek(b)), 'opts.bezStandardu wyłącza korektę (testy)');
 console.log('standard: OK');
+// rynek pierwotny: wynik obniżony o KOR_PIERWOTNY (od 1.34.0); wtórny bez zmian
+{
+  const { KOR_PIERWOTNY } = await import('../js/engine.js');
+  const txp = tx.map(t => ({ ...t, rynek: 'pierwotny' })), sp = { ...sub(''), rynek: 'pierwotny' };
+  const a = estimateSale(txp, sp, now), b0 = estimateSale(txp, sp, { ...now, bezPierwotnego: true });
+  assert.ok(a.ok && Math.abs(srodek(a) / srodek(b0) - (1 + KOR_PIERWOTNY)) < 1e-9 && a.notes.some(n => /^Rynek pierwotny: wynik obniżony o 4%/.test(n)), 'pierwotny: −4% z opisem');
+  const w = estimateSale(tx, { ...sub(''), rynek: 'wtorny' }, now), w0 = estimateSale(tx, { ...sub(''), rynek: 'wtorny' }, { ...now, bezPierwotnego: true });
+  assert.ok(Math.abs(srodek(w) - srodek(w0)) < 1e-9, 'wtórny bez korekty');
+  console.log('pierwotny: OK');
+}

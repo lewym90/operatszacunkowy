@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.33.3';
+const VERSION = '1.34.0';
 // Wbudowanie w program biura Moja Agencja: strona programu ustawia window.AM_MA przed startem aplikacji
 // ({ rcnUrl, sync: { url, key }, ust: { biuro, agent, tel, email, www, logo } }). Wtedy dane RCN i synchronizacja działają same,
 // dane biura w raporcie biorą się z programu, a menu, Start, Ustawienia i teczki należą do programu. Bez AM_MA aplikacja działa jak dotąd.
@@ -274,7 +274,7 @@ function viewWycena() {
     ${flat ? `<div class="grid2">${stepHTML('pokoje', f.pokoje, 'Pokoje')}${stepHTML('pietro', floorLbl(f.pietro), 'Piętro')}</div>` : ''}
     ${po ? `<div class="field"><span>${po[0]}</span>${chipsHTML('pod', po[1], f.pod || '')}</div>` : ''}
     ${sale && ['mieszkanie', 'dom', 'obiekt', 'lokal'].includes(kat) ? `<div class="field"><span>Rynek</span>${chipsHTML('rynek', [['', 'Dowolny'], ['wtorny', 'Wtórny'], ['pierwotny', 'Pierwotny']], f.rynek)}</div>` : ''}
-    ${kat === 'garaz' || kat === 'dzialka' ? '' : `<div class="field"><span>${sale && flat ? 'Standard (zmienia wynik: do remontu −12%, wysoki +12%)' : !sale && flat ? 'Standard' : 'Standard (informacyjnie)'}</span>${chipsHTML('standard', [['', 'Nie wiem'], ['remont', 'Do remontu'], ['dobry', 'Dobry'], ['wysoki', 'Wysoki']], f.standard)}</div>`}
+    ${kat === 'garaz' || kat === 'dzialka' ? '' : `<div class="field"><span>${sale && flat ? 'Standard (zmienia wynik: do remontu −11%, wysoki +13%)' : !sale && flat ? 'Standard' : 'Standard (informacyjnie)'}</span>${chipsHTML('standard', [['', 'Nie wiem'], ['remont', 'Do remontu'], ['dobry', 'Dobry'], ['wysoki', 'Wysoki']], f.standard)}</div>`}
     ${sale || !flat ? '' : `<div class="field"><span>Mieszkanie ma (zaznacz po obejrzeniu)</span><div class="chips" data-multi="ud">${ATTRS.filter(a => a[0] !== 'meble' && a[0] !== 'garaz').map(([k, n]) => `<button type="button" class="chip ${(f.ud || []).includes(k) ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div></div>
     <div class="field"><span>Parking / garaż</span>${chipsHTML('parking', [['brak', 'Brak'], ['wliczony', 'Jest w cenie czynszu'], ['osobno', 'Jest osobno płatny']], f.parking || 'brak')}</div>`}
     ${sale || !flat ? '' : `<div class="field"><span>Wyposażenie</span>${chipsHTML('meble', [['', 'Nie wiem'], ['tak', 'Umeblowane'], ['nie', 'Bez mebli']], f.meble)}</div>`}

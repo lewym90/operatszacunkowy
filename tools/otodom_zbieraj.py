@@ -202,6 +202,15 @@ def czynsz_ad(ad):
     except (TypeError, ValueError): return None
     return v if 0 < v < 20000 else None
 
+def naprzemian(lista, klucz):
+    """Kolejność na zmianę z każdej grupy (zachowuje kolejność w grupie): przy limicie na noc każda grupa dostaje swoją część."""
+    g = {}
+    for r in lista: g.setdefault(klucz(r), []).append(r)
+    out, kol = [], list(g.values())
+    for i in range(max((len(x) for x in kol), default=0)):
+        out += [x[i] for x in kol if i < len(x)]
+    return out
+
 def szczegoly_sprz(pg, r):
     """Oferta sprzedaży: rok budowy, stan wykończenia, rynek, powierzchnia działki domu. Tylko pola techniczne."""
     st, d = next_data(pg, r['url'])
@@ -513,14 +522,14 @@ def main():
         log(f'    kaucja {sum(1 for r in otw if r.get("kaucja"))}, dostępne od {sum(1 for r in otw if r.get("odKiedy"))}, zwierzęta w opisie {sum(1 for r in otw if "zwierzeta" in r)}')
         log(f'    odczytano {st["ok"]}, niedostępne {st["brak"]}; rok budowy {sum(1 for r in otw if r.get("rok"))}, umeblowane {sum(1 for r in otw if r.get("attrs"))}, parking {pk}')
         kol = [r for r in inne if r.get('typ') == 'sprzedaz' and r.get('kat') in (None, 'dom') and r['portalId'] not in zn['sz']]
-        kol.sort(key=lambda r: (r.get('kat') == 'dom', r.get('rynek') != 'wtorny'))
-        kol = kol[:a.max_sprzedaz]; log(f'    sprzedaż: otwieram {len(kol)} ogłoszeń (rok, stan, rynek; reszta w kolejnych zebraniach)'); ok2 = 0
+        kol.sort(key=lambda r: r.get('rynek') != 'wtorny')
+        kol = naprzemian(kol, lambda r: r.get('kat') or 'mieszkanie')[:a.max_sprzedaz];   # mieszkania i domy na zmianę: domy nie czekają, aż skończą się mieszkania log(f'    sprzedaż: otwieram {len(kol)} ogłoszeń (rok, stan, rynek; reszta w kolejnych zebraniach)'); ok2 = 0
         for i, r in enumerate(kol, 1):
             ok2 += szczegoly_sprz(pg, r) == 'ok'; time.sleep(4)
             if i % 50 == 0: log(f'    {i}/{len(kol)}')
         log(f'    odczytano {ok2}; stan: ' + str({k: sum(1 for r in kol if r.get('stan') == k) for k in STAN.values()}))
         pozost = [r for r in inne if r['portalId'] not in zn['sz'] and not (r.get('typ') == 'sprzedaz' and r.get('kat') in (None, 'dom'))]
-        pozost = pozost[:a.max_inne]; log(f'    pozostałe rodzaje: otwieram {len(pozost)} ogłoszeń (rok, stan, media, przeznaczenie, rodzaj działki, kaucja)'); ok3 = 0
+        pozost = naprzemian(pozost, lambda r: (r.get('typ') or 'najem', r.get('kat') or 'mieszkanie'))[:a.max_inne];   # każdy rodzaj dostaje część nocy log(f'    pozostałe rodzaje: otwieram {len(pozost)} ogłoszeń (rok, stan, media, przeznaczenie, rodzaj działki, kaucja)'); ok3 = 0
         for i, r in enumerate(pozost, 1):
             ok3 += szczegoly_inne(pg, r) == 'ok'; time.sleep(4)
             if i % 50 == 0: log(f'    {i}/{len(pozost)}')

@@ -285,11 +285,13 @@ export const PRZEDZIAL = {
     garaz: { _: 0.545, 'średnia': 0.407, niska: 0.584 },                       // od −33% do +50% / od −44% do +79%
   },
   // Najem: oferty Krakowa i okolic, 29.11.2026 (ulica oferty schowana w całości; pokrycie na drugiej połowie: mieszkania 76%, domy 88%, lokale 79%, hale/obiekty 84%). Garaże: za mało ofert.
+  // Przeliczone 5.12.2026 na 3 808 ofertach mieszkań i 1 840 innych z 8 nocnych zebrań (tools/kalibracja.mjs; pokrycie na drugiej połowie: mieszkania 83%,
+  // lokale 80%, hale 81%, domy 85%). Hale zmierzone przy 40 porównaniach (dziś 25, środek trafniejszy) — przedział raczej za szeroki niż za wąski. Garaże: za mało ofert.
   najem: {
-    mieszkanie: { _: 0.184, wysoka: 0.155, 'średnia': 0.184 },   // od −14% do +17% / od −17% do +20%
-    dom: { _: 0.437 },                                         // od −35% do +55%
-    lokal: { _: 0.632 },                                       // od −47% do +88%
-    obiekt: { _: 0.821 },                                      // od −56% do +127%
+    mieszkanie: { _: 0.204, wysoka: 0.192, 'średnia': 0.202, niska: 0.318 },   // od −17% do +21% / od −18% do +22% / od −27% do +37%
+    dom: { _: 0.382 },                                         // od −32% do +47%
+    lokal: { _: 0.629 },                                       // od −47% do +88%
+    obiekt: { _: 0.917 },                                      // od −60% do +150%
   },
 };
 export const srodek = r => r.total.sr ?? (r.total.lo + r.total.hi) / 2;
@@ -403,14 +405,18 @@ export function estimateRent(offers, subject, opts = {}) {
   return kalibruj(r, subject, opts);
 }
 
-// Standard mieszkania przy sprzedaży (od 1.32.0). Akty notarialne nie podają stanu, więc porównania z RCN mają „przeciętny” stan rynku.
-// Korekta względem przeciętnego stanu zmierzona na 1 845 ogłoszeniach sprzedaży z rynku wtórnego, Kraków i okolice, 29.11.2026
-// (tools/standard_eksp.mjs; model w obrębie lokalizacji z metrażem, wiekiem budynku i piętrem; dwie połowy danych: do remontu −12,8 / −12,4%, wysoki +13,7 / +9,5%).
+// Standard mieszkania przy sprzedaży (od 1.32.0, przeliczone 5.12.2026). Akty notarialne nie podają stanu, więc porównania z RCN mają „przeciętny” stan rynku.
+// Korekta względem stanu „gotowe” zmierzona na 3 452 ogłoszeniach sprzedaży z rynku wtórnego, Kraków i okolice, 108 lokalizacji (tools/kalibracja.mjs, część D;
+// model w obrębie lokalizacji z metrażem, wiekiem budynku i piętrem): do remontu −10,8% [−12,3…−9,1], wysoki standard +13,9% [+11,6…+16,5], stabilne w połowach danych.
 export const STANDARD_SPRZ = {
-  remont: { k: -0.12, n: 'do remontu', z: '1 845 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
-  dobry: { k: 0, n: 'dobry', z: '1 845 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
-  wysoki: { k: 0.12, n: 'wysoki', z: '1 845 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
+  remont: { k: -0.11, n: 'do remontu', z: '3 452 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
+  dobry: { k: 0, n: 'dobry', z: '3 452 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
+  wysoki: { k: 0.13, n: 'wysoki', z: '3 452 ogłoszeniach sprzedaży mieszkań z Krakowa i okolic' },
 };
+// Rynek pierwotny (od 1.34.0): wynik z aktów zawyżał nowe mieszkania. Test na 447 transakcjach deweloperskich z ostatnich 6 mies. (każda z wcześniejszych):
+// cena/wynik −3,9% (6–12 mies. wstecz −2,3%); ogłoszenia deweloperów (499) leżą 4–6% poniżej wyniku. Korekta −4%: mediana błędu 6,5% → ok. 5,6%
+// (zysk przy −4,7%: +1,1 pkt, margines +0,4…+1,7). Rynek wtórny: obciążenie −1,2% — bez korekty.
+export const KOR_PIERWOTNY = -0.04;
 
 // ---------- SPRZEDAŻ (transakcje RCN) ----------
 // rcn: { cols:[...], rows:[[...]] } -> obiekty (patrz rcn.js: rcnToObjects)
@@ -485,6 +491,10 @@ export function estimateSale(tx, subject, opts = {}) {
   if (!subLL) ce.push('brak współrzędnych podmiotu');
   const r = summarize(sc, subject, 'Średnia cena podobnych nieruchomości', { notes, unused, confExtra: ce });
   if (r.ok) { r.subLL = subLL; r.llKind = llKind; r.window = win; if (r_g != null) r.timeAdj = r_g; }
+  if (r.ok && subject.rynek === 'pierwotny' && !opts.bezPierwotnego) {   // opts.bezPierwotnego: tylko testy
+    const f = 1 + KOR_PIERWOTNY; for (const o of [r.total, r.pm2]) for (const key of ['lo', 'mid', 'hi']) o[key] *= f;
+    r.notes.push(`Rynek pierwotny: wynik obniżony o ${Math.abs(KOR_PIERWOTNY * 100)}% — w teście na transakcjach deweloperskich z ostatnich miesięcy wynik z samych aktów był o tyle za wysoki (ceny deweloperów w ogłoszeniach potwierdzają to samo).`);
+  }
   if (r.ok && korStd && korStd.k) {   // standard mieszkania: akty go nie podają, więc korekta względem przeciętnego stanu na rynku (zmierzona na ofertach sprzedaży)
     const f = 1 + korStd.k; for (const o of [r.total, r.pm2]) for (const key of ['lo', 'mid', 'hi']) o[key] *= f;
     r.standardKor = korStd.k;
@@ -516,7 +526,7 @@ export function estimateRentKat(offers, subject, opts = {}) {
     const sameSt = subject.ulica && o.ulica && streetKey(o.ulica) === streetKey(subject.ulica), sameDz = subject.dzielnica && norm(o.dzielnica) === norm(subject.dzielnica);
     const loc = (sameSt ? 1 : sameDz ? 0.9 : 0.4) * (mW && o.miasto && norm(o.miasto) !== mW ? 0.15 : 1), w = loc * (0.3 + 0.7 * sz) * (opts.wMul ? opts.wMul(o) : 1); if (w < 0.08) return null;   // opts.wMul, opts.topN: tylko testy
     return { id: o.id, kind: 'oferta', pm2: o.cena / o.m2, cena: o.cena, m2: o.m2, pokoje: null, pietro: null, rok: o.rok || null, opis: [o.ulica, o.dzielnica].filter(Boolean).join(', ') || subject.obszarMiasto || 'Lublin', w, local: !!(sameSt || sameDz), src: o.own ? 'własna umowa' : 'oferta z ogłoszenia' };
-  }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, opts.topN || 40);
+  }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, opts.topN || (kat === 'obiekt' ? 25 : 40));   // hale: 25 porównań — test 5.12 (343 oferty): mediana błędu 21,9% → 15,8%, zysk +6,1 pkt [+1,6…+10,0]
   notes.push(`Baza tej kategorii jest mała (${pool.length} pozycji), więc przedział jest szeroki, a pewność niska. Wynik to czynsz za m² z podobnych metrażowo umów i ofert, bez korekt na cechy.`);
   const r = summarize(sc, subject, 'Średni czynsz podobnych nieruchomości', { notes, unused: ['stan i wyposażenie (za mało danych tej kategorii)'], confExtra: ['mała baza kategorii'] });
   if (r.ok) { r.confidence.score = 1; r.confidence.level = 'niska'; }
