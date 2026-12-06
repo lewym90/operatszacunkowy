@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { estimateRent, estimateRentKat, estimateSale, estimateSaleKat, srodek as srodekR, parkingExtra, crossCheckRent, inferDistrict, ATTRS, learnPremiums, grossYield, addrKey, migrateAddrKey, normStreet, normDz, YEAR_BANDS, yearBand } from './engine.js';
-import { rcnToObjects, inneToObjects, katalog, KAT, KAT_ORDER, POD_TXT } from './rcn.js';
+import { rcnToObjects, inneToObjects, rcnToObjectsAsync, inneToObjectsAsync, katalog, KAT, KAT_ORDER, POD_TXT } from './rcn.js';
 import { linesFromPdf, offersFromLines, offerKey } from './pdfimport.js';
 import { flags as offerFlags } from './parseOtodom.js';
 import { esc, $, $$, fmt, roundTo, toast, openSheet, closeSheet, countUp, saveFile, ICON, suggest } from './ui.js';
@@ -76,7 +76,14 @@ async function loadLekkie() {
 async function loadCiezkie() {
   podziel(await store.get('offers', [])); S.budynki = await store.get('budynki', {});
   { const m = {}; let ch = false; for (const [k, v] of Object.entries(S.budynki)) { const nk = /^[a-z]+:/.test(k) ? k : migrateAddrKey(k); if (nk !== k) ch = true; m[nk] = v; } if (ch) { S.budynki = m; store.set('budynki', m); } }
-  S.rcn = S.safe ? null : await store.get(K('rcn'), null); S.rcnInne = S.safe ? null : await store.get(K('rcnInne'), null); setTx();
+  S.rcn = S.safe ? null : await store.get(K('rcn'), null); S.rcnInne = S.safe ? null : await store.get(K('rcnInne'), null);
+  if (MA) await setTxAsync(); else setTx();
+}
+// To samo co setTx, ale przeliczanie w porcjach: w programie biura ekran działa, a przejście do innej zakładki nie czeka na koniec.
+async function setTxAsync() {
+  if (S.rcn?.rows) { const st = {}; S.tx = await rcnToObjectsAsync(S.rcn, st); S.stA = st; S.rcn = { meta: S.rcn.meta, nRows: S.rcn.rows.length }; }
+  if (S.rcnInne?.rows) { const st = {}; S.inne = await inneToObjectsAsync(S.rcnInne, st); S.stB = st; S.rcnInne = { meta: S.rcnInne.meta, nRows: S.rcnInne.rows.length }; }
+  setTx();
 }
 // Surowe wiersze RCN zwalniamy po przeliczeniu (zostają w bazie urządzenia): w pamięci były podwójnie, a duże zużycie sprawia, że iPhone szybciej zamyka aplikację w tle.
 function setTx() {
