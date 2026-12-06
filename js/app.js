@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { estimateRent, estimateRentKat, estimateSale, estimateSaleKat, srodek as srodekR, parkingExtra, crossCheckRent, inferDistrict, ATTRS, learnPremiums, grossYield, addrKey, migrateAddrKey, normStreet, normDz, YEAR_BANDS, yearBand } from './engine.js';
-import { rcnToObjects, inneToObjects, katalog, KAT, KAT_ORDER, POD_TXT } from './rcn.js';
+import { rcnToObjects, inneToObjects, rcnToObjectsAsync, inneToObjectsAsync, katalog, KAT, KAT_ORDER, POD_TXT } from './rcn.js';
 import { linesFromPdf, offersFromLines, offerKey } from './pdfimport.js';
 import { flags as offerFlags } from './parseOtodom.js';
 import { esc, $, $$, fmt, roundTo, toast, openSheet, closeSheet, countUp, saveFile, ICON, suggest } from './ui.js';
@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.34.0';
+const VERSION = '1.34.1';
 // Wbudowanie w program biura Moja Agencja: strona programu ustawia window.AM_MA przed startem aplikacji
 // ({ rcnUrl, sync: { url, key }, ust: { biuro, agent, tel, email, www, logo } }). Wtedy dane RCN i synchronizacja działają same,
 // dane biura w raporcie biorą się z programu, a menu, Start, Ustawienia i teczki należą do programu. Bez AM_MA aplikacja działa jak dotąd.
@@ -65,11 +65,25 @@ const testBanner = () => OBK_ !== 'lublin' && S.offers.length < 50 ? `<div class
 const safeBanner = (tuTez = true) => (!MA || tuTez ? testBanner() : '') + (S.safe ? '<div class="banner warn"><span>!</span><span>Poprzednie uruchomienie aplikacji nie zakończyło się poprawnie, więc dane RCN (transakcje) nie zostały wczytane. <button class="chip" data-act="safeoff" style="margin-top:8px">Wczytaj dane RCN</button></span></div>' : '');
 async function safeOff() { S.safe = false; armBoot(); S.rcn = await store.get(K('rcn'), null); S.rcnInne = await store.get(K('rcnInne'), null); setTx(); render(); checkRcn(); }
 document.addEventListener('click', e => { if (e.target.closest('[data-act="safeoff"]')) safeOff(); });
-async function load() {
+async function load() { await loadLekkie(); await loadCiezkie(); }
+// Małe dane (ustawienia, zapisane analizy): wystarczą, żeby od razu pokazać formularz analizy.
+async function loadLekkie() {
   { const o = await store.get('obszar', null); OBK_ = OB.LISTA.includes(o) ? o : OB.DOMYSLNY; S.obWybrany = !OB.WYBOR || OB.LISTA.includes(o); }
-  S.wlasne = await store.get('wlasne', []); podziel(await store.get('offers', [])); S.budynki = await store.get('budynki', {}); S.wyceny = await store.get('wyceny', []); S.teczki = await store.get('teczki', []); S.dokumenty = await store.get('dokumenty', []); S.foto = await store.get('foto', {});
+  S.wlasne = await store.get('wlasne', []); S.wyceny = await store.get('wyceny', []); S.teczki = await store.get('teczki', []); S.dokumenty = await store.get('dokumenty', []); S.foto = await store.get('foto', {});
+  S.ust = { ...S.ust, ...(await store.get('ust', {})) }; nalozMA();
+}
+// Duże dane (transakcje RCN, oferty, rok budowy z adresów): w programie biura wczytywane już po pokazaniu ekranu.
+async function loadCiezkie() {
+  podziel(await store.get('offers', [])); S.budynki = await store.get('budynki', {});
   { const m = {}; let ch = false; for (const [k, v] of Object.entries(S.budynki)) { const nk = /^[a-z]+:/.test(k) ? k : migrateAddrKey(k); if (nk !== k) ch = true; m[nk] = v; } if (ch) { S.budynki = m; store.set('budynki', m); } }
-  S.ust = { ...S.ust, ...(await store.get('ust', {})) }; nalozMA(); S.rcn = S.safe ? null : await store.get(K('rcn'), null); S.rcnInne = S.safe ? null : await store.get(K('rcnInne'), null); setTx();
+  S.rcn = S.safe ? null : await store.get(K('rcn'), null); S.rcnInne = S.safe ? null : await store.get(K('rcnInne'), null);
+  if (MA) await setTxAsync(); else setTx();
+}
+// To samo co setTx, ale przeliczanie w porcjach: w programie biura ekran działa, a przejście do innej zakładki nie czeka na koniec.
+async function setTxAsync() {
+  if (S.rcn?.rows) { const st = {}; S.tx = await rcnToObjectsAsync(S.rcn, st); S.stA = st; S.rcn = { meta: S.rcn.meta, nRows: S.rcn.rows.length }; }
+  if (S.rcnInne?.rows) { const st = {}; S.inne = await inneToObjectsAsync(S.rcnInne, st); S.stB = st; S.rcnInne = { meta: S.rcnInne.meta, nRows: S.rcnInne.rows.length }; }
+  setTx();
 }
 // Surowe wiersze RCN zwalniamy po przeliczeniu (zostają w bazie urządzenia): w pamięci były podwójnie, a duże zużycie sprawia, że iPhone szybciej zamyka aplikację w tle.
 function setTx() {
@@ -165,10 +179,11 @@ function render() {
   else if (p[0] === 'raport') { tab = 'wycena'; [html, mount] = viewRaport(p); }
   else if (MA) { tab = 'wycena'; [html, mount] = viewWycena(); }
   else { tab = 'start'; [html, mount] = viewStart(); }
+  if (MA && S.wczytuje && !['wycena', 'kalkulator', 'historia'].includes(p[0])) { html = head(TABS_MA.find(t => t[0] === tab)?.[1] || 'Analiza cen') + '<div class="card wczytuje" role="status"><p class="small muted" style="margin:0">Wczytuję dane analizy…</p></div>'; mount = null; }
   const v = $('#view'); v.innerHTML = html; v.dataset.view = ['start', 'raporty', 'analiza', 'ogledziny', 'wycena', 'mapa', 'rynek', 'oferty', 'dane', 'historia', 'teczka', 'kalkulator', 'ust', 'wynik', 'raport'].includes(p[0]) ? p[0] : 'start';
   const topEl = v.querySelector(':scope > .top');   // reszta widoku w osobnym bloku: na szerokim ekranie układa się w kolumny
   if (topEl) { const body = document.createElement('div'); body.className = 'body'; while (topEl.nextSibling) body.appendChild(topEl.nextSibling); v.appendChild(body); }
-  v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
+  if (!MA) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }   // w programie biura bez wjazdu treści, jak w innych działach
   tabs(tab); window.scrollTo(0, 0); mount && mount(v);
 }
 const go = h => { location.hash = h; };
@@ -246,20 +261,25 @@ const POD_OPT = {
   dzialka: ['Przeznaczenie (wg planu miejscowego)', [['', 'Nie wiem'], ['budownictwoMieszkanioweJednorodzinne', 'Jednorodzinna'], ['budownictwoMieszkanioweWielorodzinne', 'Wielorodzinna'], ['terenZabudowyUslugowej', 'Usługowa'], ['terenObiektowProdukcyjnychSkladowIMagazynow', 'Produkcja, składy'], ['terenRolniczy', 'Rolna'], ['terenZabudowyZagrodowejGospodarstwRolnych', 'Zagrodowa'], ['innyNiewymieniony', 'Inne']]],
 };
 const M2_LBL = { mieszkanie: 'Powierzchnia (m²)', dom: 'Powierzchnia użytkowa budynku (m²)', dzialka: 'Powierzchnia działki (m²)' };
+// Informacja o bazie nad formularzem. W programie biura w czasie wczytywania danych z pamięci urządzenia: pusty znacznik (bez migania ostrzeżeniem).
+function bazaBanner(sale, kat) {
+  const flat = kat === 'mieszkanie', katN = S.pool.filter(t => t.kat === kat).length;
+  const ready = sale ? S.pool.length > 0 : S.offers.length > 0;
+  const stat = sale ? (S.pool.length ? `Baza RCN: ${fmt(S.pool.length)} transakcji${flat ? '' : `, w tym ${fmt(katN)} z kategorii „${KAT[kat].n}”`}` : '') : (S.offers.length ? `Baza ofert najmu: ${fmt(S.offers.length)}` : '');
+  if (MA && S.wczytuje) return '<div data-baza hidden></div>';
+  return ready ? `<div class="banner"><span>◈</span><span>${stat}. Wynik zawsze jako przedział z oceną pewności.</span></div>`
+      : MA ? `<div class="banner warn"><span>!</span><span>${sale ? 'Pobieram transakcje z serwera biura. Za chwilę możesz analizować.' : 'Nie ma jeszcze ofert najmu z tego obszaru. Zbierzesz je w zakładce <b>Dane</b>: „Zbierz oferty teraz”.'}</span></div>`
+      : `<div class="banner warn"><span>!</span><span>${sale ? 'Brak danych o transakcjach (RCN).' : 'Brak ofert najmu.'} Najpierw zaimportuj dane w zakładce <b>Dane</b>.</span></div>`;
+}
 function viewWycena() {
   const f = S.form, sale = f.tryb === 'sprzedaz', kat = f.kat || 'mieszkanie', flat = kat === 'mieszkanie';
   const dz = [...new Set(S.offers.map(o => o.dzielnica).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
-  const katN = S.pool.filter(t => t.kat === kat).length;
-  const ready = sale ? S.pool.length > 0 : S.offers.length > 0;
-  const stat = sale ? (S.pool.length ? `Baza RCN: ${fmt(S.pool.length)} transakcji${flat ? '' : `, w tym ${fmt(katN)} z kategorii „${KAT[kat].n}”`}` : '') : (S.offers.length ? `Baza ofert najmu: ${fmt(S.offers.length)}` : '');
   const chipsHTML = (name, opts, cur) => `<div class="chips" data-chips="${name}">${opts.map(([v, n]) => `<button type="button" class="chip ${cur === v ? 'on' : ''}" data-v="${v}">${n}</button>`).join('')}</div>`;
   const po = POD_OPT[kat];
   const html = head(sale ? 'Analiza cen sprzedaży' : 'Analiza czynszu najmu') + safeBanner(!sale) + `
   <div class="seg" data-v="${sale ? 0 : 1}"><i></i><button data-t="sprzedaz" class="${sale ? 'on' : ''}">Sprzedaż</button><button data-t="najem" class="${sale ? '' : 'on'}">Najem</button></div>
   ${katImg(kat) ? `<img class="res-foto sm" src="${katImg(kat)}" alt="">` : ''}<div class="field" style="margin-top:14px"><span>Rodzaj nieruchomości</span><div class="chips" data-katsel>${KAT_ORDER.filter(k => k !== 'zabudowana').map(k => `<button type="button" class="chip ${kat === k ? 'on' : ''}" data-v="${k}">${KAT[k].n}</button>`).join('')}</div></div>
-  ${ready ? `<div class="banner"><span>◈</span><span>${stat}. Wynik zawsze jako przedział z oceną pewności.</span></div>`
-      : MA ? `<div class="banner warn"><span>!</span><span>${sale ? 'Pobieram transakcje z serwera biura. Za chwilę możesz analizować.' : 'Nie ma jeszcze ofert najmu z tego obszaru. Zbierzesz je w zakładce <b>Dane</b>: „Zbierz oferty teraz”.'}</span></div>`
-      : `<div class="banner warn"><span>!</span><span>${sale ? 'Brak danych o transakcjach (RCN).' : 'Brak ofert najmu.'} Najpierw zaimportuj dane w zakładce <b>Dane</b>.</span></div>`}
+  ${bazaBanner(sale, kat)}
   <form class="card" id="f" autocomplete="off" novalidate>
     ${OBK_ !== 'lublin' ? miejscField(f) : ''}${sale || !flat ? `<div class="grid3"><label class="field"><span>Ulica${flat ? '' : ' (opcjonalnie)'}</span><input class="in" name="ulica" list="dl-st" value="${esc(f.ulica)}" placeholder="np. ${phUl()}"></label>
       <label class="field"><span>Nr</span><input class="in" name="nr" value="${esc(f.nr)}" inputmode="text" placeholder="13"></label></div>`
@@ -319,6 +339,7 @@ function readForm(v) {
   const z = $('[name="zap"]', v); if (z) S.form.zapamietaj = z.checked;
 }
 function submitForm() {
+  if (MA && S.wczytuje) { S.czekaWynik = submitForm; return toast('Wczytuję dane analizy, wynik pokażę za chwilę…'); }
   const c = computeEntry(S.form); if (c.err) return toast(c.err);
   if (S.form.oferta) c.entry.oferta = S.form.oferta;
   if (S.form.foto) c.entry.foto = S.form.foto;
@@ -1493,14 +1514,32 @@ async function polaczZProgramem() {
   await store.set('sync', { url: MA.sync.url, key: MA.sync.key || 'program' });
   if (!c || c.url !== MA.sync.url) await store.set('syncmeta', { cursor: 0, base: {}, dirtyAt: Date.now() });
 }
+// Dane z pamięci urządzenia doszły po pokazaniu ekranu: formularz analizy dostaje tylko podpowiedzi i informację o bazie
+// (bez przerysowania, żeby nie zgubić kursora w polu), widoki liczone z danych rysują się od nowa.
+function poWczytaniu() {
+  const v = $('#view'), wid = v?.dataset.view;
+  if (S.czekaWynik) { const f = S.czekaWynik; S.czekaWynik = null; if (wid === 'wycena') return f(); }
+  if (wid === 'wycena' && v && $('#f', v)) {
+    const dl = $('#dl-st', v); if (dl) dl.innerHTML = S.streets.map(s => `<option value="${esc(s)}">`).join('');
+    const dz = $('#dl-dz', v); if (dz) dz.innerHTML = [...new Set(S.offers.map(o => o.dzielnica).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl')).map(s => `<option value="${esc(s)}">`).join('');
+    const b = $('[data-baza]', v); if (b) { const t = document.createElement('div'); t.innerHTML = bazaBanner(S.form.tryb === 'sprzedaz', S.form.kat || 'mieszkanie'); b.replaceWith(...t.childNodes); }
+    return;
+  }
+  if (!document.querySelector('#sheet.open')) render();
+}
 async function boot() {
   const got = await acquireLock(false);
-  await load(); const wznow = await wznowSesje(); render(); if (wznow) setTimeout(() => window.scrollTo(0, wznow), 80);
+  // W programie biura ekran pojawia się od razu (jak każda zakładka programu), a duże dane dochodzą w tle.
+  if (MA) { await loadLekkie(); S.wczytuje = true; await wznowSesje(); render(); await new Promise(r => setTimeout(r, 30)); await loadCiezkie(); S.wczytuje = false; poWczytaniu(); }
+  else { await load(); const wznow = await wznowSesje(); render(); if (wznow) setTimeout(() => window.scrollTo(0, wznow), 80); }
   if (!got) { sync.freeze(); lockOverlay('Ta aplikacja jest już otwarta w innej karcie lub oknie. Dwie karty naraz mogą wzajemnie psuć dane, więc ta karta nie zapisuje niczego. Zamknij tamtą kartę albo przejmij aplikację tutaj.', true); }
   else { await polaczZProgramem(); sync.start(); checkRcn(); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && got) checkRcn(); });
   setInterval(() => { if (got && document.visibilityState === 'visible') checkRcn(); }, 30 * 60e3);
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  if (MA && 'serviceWorker' in navigator) {
+    // W programie biura pliki Operatu podaje program (z wersją w adresie), bez osobnego service workera: zero przeładowań po aktualizacji.
+    navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => { if (r.active && new URL(r.active.scriptURL).pathname === new URL('sw.js', location.href).pathname) r.unregister(); })).catch(() => { });
+  } else if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     // Odświeżamy tylko przy zmianie wersji Operatu. W Mojej Agencji stronę może najpierw obsługiwać jej własny service worker (szerszy zakres) — jego zmiana na nasz to nie nowa wersja, a odświeżenie zgubiłoby dane przekazane w adresie.
     const c = navigator.serviceWorker.controller, had = !!c && new URL(c.scriptURL).pathname === new URL('sw.js', location.href).pathname; let done = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done) { done = true; location.reload(); } });   // nowa wersja przejęła kontrolę: odśwież raz

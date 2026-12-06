@@ -20,12 +20,23 @@ const stat = (st, k) => st[k] || (st[k] = { rynkowe: 0, nierynkowe: 0 });
 // Dane RCN w zwartej postaci: { meta:{...}, cols:[...], rows:[[...]] } (bez danych osobowych stron transakcji).
 export const RCN_COLS = ['id', 'tran', 'cena', 'rynek', 'rodzaj', 'rok', 'funkcja', 'izby', 'kond', 'm2', 'm2p', 'ulica', 'nr', 'udzial', 'lat', 'lon', 'sprz', 'data', 'cena_nier', 'cena_lok'];
 
-export function rcnToObjects(pack, stats) {
+// Wersje …Async robią to samo w porcjach i oddają przeglądarce głos między nimi (ekran reaguje w czasie przeliczania dużych danych).
+const PORCJA = 8000;
+const dokoncz = it => { let x; while (!(x = it.next()).done); return x.value; };
+const dokonczAsync = async it => { let x; while (!(x = it.next()).done) await new Promise(r => setTimeout(r, 0)); return x.value; };
+export const rcnToObjects = (pack, stats) => dokoncz(rcnGen(pack, stats));
+export const rcnToObjectsAsync = (pack, stats) => dokonczAsync(rcnGen(pack, stats));
+export const inneToObjects = (pack, stats, nowTs = Date.now()) => dokoncz(inneGen(pack, stats, nowTs));
+export const inneToObjectsAsync = (pack, stats, nowTs = Date.now()) => dokonczAsync(inneGen(pack, stats, nowTs));
+
+function* rcnGen(pack, stats) {
   const idx = Object.fromEntries(pack.cols.map((c, i) => [c, i]));
   const g = (r, c) => r[idx[c]];
   const cnt = new Map(), seen = new Set(), out = [];
   for (const r of pack.rows) { const t = g(r, 'tran'); cnt.set(t, (cnt.get(t) || 0) + 1); }
+  let n = 0;
   for (const r of pack.rows) {
+    if (++n % PORCJA === 0) yield;
     // Wolny rynek ORAZ rynek pierwotny zapisany jako „sprzedaż bezprzetargowa" (tak RCN zapisuje większość sprzedaży nowych mieszkań).
     // Odrzucamy: bonifikaty, przetargi, egzekucje, cele publiczne, bezprzetargową na rynku wtórnym (sprzedaż z zasobu publicznego).
     const rodz = g(r, 'rodzaj'), rynekR = g(r, 'rynek'), kat = katLokal(g(r, 'funkcja'));
@@ -65,9 +76,11 @@ export function areaM2(v, cena, band) {
 }
 const plotM2 = v => { v = +v; return v > 0 && v < 1 ? v * 1e4 : v >= 30 ? v : null; };   // działka przy domu: tylko jednoznaczne wartości (poniżej 1 = hektary, od 30 = m²)
 
-export function inneToObjects(pack, stats, nowTs = Date.now()) {
+function* inneGen(pack, stats, nowTs) {
   const idx = Object.fromEntries(pack.cols.map((c, i) => [c, i])), g = (r, c) => r[idx[c]], out = [];
+  let n = 0;
   for (const r of pack.rows) {
+    if (++n % PORCJA === 0) yield;
     const nier = g(r, 'nier'), bud = g(r, 'bud_rodz'), rodz = g(r, 'rodzaj'), rynekR = g(r, 'rynek');
     const kat = nier === 'nieruchomoscGruntowaNiezabudowana' ? 'dzialka' : !bud ? 'zabudowana' : bud === 'mieszkalny' ? 'dom' : 'obiekt';
     if (!isMarket(rodz, rynekR)) { if (stats) stat(stats, kat).nierynkowe++; continue; }
