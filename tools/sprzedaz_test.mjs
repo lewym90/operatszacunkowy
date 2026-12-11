@@ -4,7 +4,7 @@
 // Podmiot dostaje położenie budynku (w aplikacji daje je rejestr adresów PRG), pokoje, piętro, miejscowość. Rynek: osobno z podanym i bez.
 // Użycie: node tools/sprzedaz_test.mjs --lokale rcn_lokale.json [--inne rcn_inne.json] [--n 400] [--mies 6] [--miasto Kraków] [--seed 1]
 import fs from 'fs';
-import { estimateSale, estimateSaleKat } from '../js/engine.js';
+import { estimateSale, estimateSaleKat, srodek } from '../js/engine.js';
 import { rcnToObjects, inneToObjects } from '../js/rcn.js';
 
 const A = Object.fromEntries(process.argv.slice(2).reduce((a, x, i, r) => (x.startsWith('--') ? a.push([x.slice(2), r[i + 1] && !r[i + 1].startsWith('--') ? r[i + 1] : '1']) : 0, a), []));
@@ -38,7 +38,7 @@ const wycen = (x, rynek) => {
   const subj = { tryb: 'sprzedaz', kat: 'mieszkanie', ulica: x.ulica, nr: x.nr, m2: x.m2, pokoje: x.izby, pietro: x.kond, rynek: rynek ? x.rynek : null, latlon: [x.lat, x.lon], ...(x.msc ? { miasto: x.msc } : {}) };
   const r = estimateSale(p, subj, { nowTs: x.ts });
   if (!r.ok) return { ok: false };
-  const mid = (r.total.lo + r.total.hi) / 2;
+  const mid = srodek(r);   // środek wyniku (przedział od 1.31.0 jest niesymetryczny, więc nie średnia z jego końców)
   return { ok: true, e: (mid - x.cena) / x.cena, in: x.cena >= r.total.lo && x.cena <= r.total.hi, lv: r.confidence?.level, rynek: x.rynek || '?', miasto: fold(x.msc) === 'kraków' || fold(x.msc) === 'krakow' ? 'Kraków (miasto)' : x.msc ? 'okolice' : '—', m2: x.m2, n: r.n, ta: r.timeAdj };
 };
 const R1 = sm.map(x => wycen(x, true)), R0 = sm.map(x => wycen(x, false));
@@ -61,7 +61,7 @@ for (const kat of Object.keys(KN)) {
     const subj = { tryb: 'sprzedaz', kat, pod: x.pod || null, m2: x.m2, dzm2: x.dzm2 || null, ulica: x.ulica, nr: x.nr, rynek: null, latlon: [x.lat, x.lon], ...(x.msc ? { miasto: x.msc } : {}) };
     const r = estimateSaleKat(p, subj, { geo: p, nowTs: x.ts });
     if (!r.ok) return { ok: false };
-    const mid = (r.total.lo + r.total.hi) / 2;
+    const mid = srodek(r);   // środek wyniku (przedział od 1.31.0 jest niesymetryczny, więc nie średnia z jego końców)
     return { ok: true, e: (mid - x.cena) / x.cena, in: x.cena >= r.total.lo && x.cena <= r.total.hi, lv: r.confidence?.level };
   });
   console.log(`\n${KN[kat]} (${s.length} z ${all.length}; ${((Date.now() - t1) / 1000).toFixed(0)} s)`);

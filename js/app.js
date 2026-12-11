@@ -16,7 +16,7 @@ import { exposure, trendSeries, yieldByDistrict, districtAssigner, lineChart, ba
 import * as OB from './obszary.js';
 import { createMap, usableSales, buildGrid, streetCenters, placeOffers, makeClasses, median, popupSale, popupOffer, districtCenters } from './mapa.js';
 
-const VERSION = '1.34.1';
+const VERSION = '1.35.0';
 // Wbudowanie w program biura Moja Agencja: strona programu ustawia window.AM_MA przed startem aplikacji
 // ({ rcnUrl, sync: { url, key }, ust: { biuro, agent, tel, email, www, logo } }). Wtedy dane RCN i synchronizacja działają same,
 // dane biura w raporcie biorą się z programu, a menu, Start, Ustawienia i teczki należą do programu. Bez AM_MA aplikacja działa jak dotąd.

@@ -429,6 +429,11 @@ function yoyOf(base, nowTs, rynek) {
   const md = v => { v.sort((x, y) => x - y); return v[v.length >> 1]; };
   return Math.max(-0.10, Math.min(0.15, md(A) / md(B) - 1));
 }
+// Najbliższe sąsiedztwo (od 1.35.0): ten sam budynek i najbliższe domy ważą znacznie więcej niż reszta pierwszych 300 m.
+// Test 11.12.2026 (Kraków i okolice, RCN do 19.11.2026, każda transakcja wyceniona tylko z wcześniejszych; tools/sprzedaz_zrzut.mjs, KONTYNUACJA 10b):
+// mieszkania 1 196 aktów z 6 mies. (próba niezależna od doboru wag): mediana błędu 8,2% → 7,0%, zysk +1,2 pkt [90%: +0,8…+1,5], pokrycie przedziału 80 → 81%;
+// domy, lokale użytkowe i działki: zysk na obu okresach (ost. 12 mies. i 12–30 mies. wstecz), garaże bez pewnej różnicy.
+const blisko = d => d < 0.05 ? 10 : d < 0.15 ? 5 : d < 0.3 ? 2 : 1;
 export function estimateSale(tx, subject, opts = {}) {
   const now = opts.year || new Date().getFullYear();
   const notes = [], unused = []; let r_g = null;
@@ -461,7 +466,7 @@ export function estimateSale(tx, subject, opts = {}) {
       // dalej niż 3 km słabiej (od 1.28.1): w obszarach z kilkoma miastami (Kraków i okolice) porównania z innego rynku zawyżały wyceny w okolicznych
       // miejscowościach. Zmierzone (tools/sprzedaz_eksp.mjs): okolice Krakowa mediana błędu −0,6 i −0,5 pkt na dwóch próbach, średni błąd −4,9 i −2,5 pkt;
       // Kraków-miasto bez zmiany (+0,1); Lublin identycznie (0,0 na dwóch próbach po 700).
-      loc = opts.locW ? opts.locW(d) : d < 0.3 ? 1 : d < 0.8 ? 0.85 : d < 1.5 ? 0.65 : d < 3 ? 0.4 : d < 6 ? 0.15 : 0.04; local = d < 1.5;   // opts.locW: tylko testy wariantów
+      loc = opts.locW ? opts.locW(d) : blisko(d) * (d < 0.3 ? 1 : d < 0.8 ? 0.85 : d < 1.5 ? 0.65 : d < 3 ? 0.4 : d < 6 ? 0.15 : 0.04); local = d < 1.5;   // opts.locW: tylko testy wariantów
       same = subject.ulica && mscOK(t, subject) && addrKey(t.ulica, t.nr) === addrKey(subject.ulica, subject.nr);
     } else if (subject.ulica) { same = mscOK(t, subject) && streetKey(t.ulica) === streetKey(subject.ulica); loc = same ? 1 : 0.3; local = same; }
     else loc = 0.3;
@@ -557,7 +562,7 @@ export function estimateSaleKat(tx, subject, opts = {}) {
     let loc = 0.3, local = false, same = false;
     if (subLL && t.lat != null) {
       const d = haversine(subLL, [t.lat, t.lon]);
-      loc = opts.locW ? opts.locW(d) : d < 0.3 ? 1 : d < 0.8 ? 0.85 : d < 1.5 ? 0.65 : d < 3 ? 0.4 : d < 6 ? 0.25 : d < 12 ? 0.15 : 0.08; local = d < 1.5;
+      loc = opts.locW ? opts.locW(d) : blisko(d) * (d < 0.3 ? 1 : d < 0.8 ? 0.85 : d < 1.5 ? 0.65 : d < 3 ? 0.4 : d < 6 ? 0.25 : d < 12 ? 0.15 : 0.08); local = d < 1.5;
       same = !!subject.ulica && mscOK(t, subject) && addrKey(t.ulica, t.nr) === addrKey(subject.ulica, subject.nr);
     } else if (subject.ulica) { same = mscOK(t, subject) && streetKey(t.ulica) === streetKey(subject.ulica); loc = same ? 1 : 0.3; local = same; }
     const rec = ageY <= 1 ? 1 : ageY <= 2 ? 0.85 : ageY <= 3 ? 0.7 : ageY <= 5 ? 0.55 : 0.4;
@@ -567,10 +572,15 @@ export function estimateSaleKat(tx, subject, opts = {}) {
     const w = loc * (0.3 + 0.7 * sz) * rec * pod * plot * wiecz; if (w < 0.08) return null;
     const lab = kat === 'dzialka' ? (POD_TXT[t.pod] || t.pod || '') : (POD_TXT[t.pod] || '');
     return { id: t.id, kind: 'transakcja', pm2: t.cena / t.m2, cena: t.cena, m2: t.m2, pokoje: null, pietro: null, rok: t.rok, data: t.ts ? new Date(t.ts).toISOString().slice(0, 10) : null, sprz: t.sprz, rodzaj: t.rodzaj, rynek: t.rynek,
-      opis: [[t.ulica, t.nr].filter(Boolean).join(' ') || (subject.obszarOkol || 'okolice Lublina') + ' (bez adresu w RCN)', lab].filter(Boolean).join(' · '), lat: t.lat, lon: t.lon, w, local, sameBuilding: same, dzm2: t.dzm2 || null, pod: t.pod, src: 'RCN (ceny z aktów notarialnych)' };
+      opis: [[t.ulica, t.nr].filter(Boolean).join(' ') || (subject.obszarOkol || 'okolice Lublina') + ' (bez adresu w RCN)', lab].filter(Boolean).join(' · '), lat: t.lat, lon: t.lon, w, local, sameBuilding: same, dzm2: t.dzm2 || null, pod: t.pod, src: 'RCN (ceny z aktów notarialnych)', ageY };
   }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, opts.topN || 40);
   let sc = [], win = 3;
   for (const y of [3, 5, 8]) { sc = build(y); win = y; if (sc.length >= 10) break; if (y < 8) notes.push(`Za mało transakcji z ostatnich ${y} lat: poszerzono okno do ${y === 3 ? 5 : 8} lat (starsze transakcje mają niższą wagę).`); }
+  // Korekta czasu dla garaży (od 1.35.0): ceny garaży rosły ok. 10–20% rocznie (mediana 2023 70 tys., 2026 100 tys. zł), a porównania mają średnio ok. roku,
+  // więc wynik zaniżał o 10–13%. Ta sama reguła co dla mieszkań (zmiana rok do roku z ≥100 transakcji w każdym oknie, −10%…+15%).
+  // Test 11.12.2026: zysk na obu okresach (ost. 12 mies. i 12–30 mies. wstecz); dla domów, działek i lokali bez pewnej różnicy — bez korekty.
+  const gK = kat === 'garaz' && !opts.noTimeAdj ? yoyOf(base.map(t => ({ ts: t.ts, cena: t.cena, m2: t.m2 })), nowTs, null) : null;
+  if (gK != null) { for (const c of sc) { const f = Math.pow(1 + gK, c.ageY || 0); c.pm2raw = c.pm2; c.pm2 *= f; } notes.push(`Korekta czasu: ceny starszych aktów doprowadzono do dzisiejszego poziomu (zmiana rok do roku cen garaży: ${gK >= 0 ? '+' : ''}${(gK * 100).toFixed(1).replace('.', ',')}%).`); }
   notes.push(`Okno czasu: ostatnie ${win} lat (data aktu). Cena z aktu notarialnego, nie z ogłoszenia.`);
   if (kat === 'dom') notes.push(`Cena domu obejmuje działkę. Wynik to cena za m² powierzchni użytkowej budynku; RCN podaje tę powierzchnię tylko w części aktów (użyto ${fmtN(base.length)} z ${fmtN(own.length)} transakcji domów).`);
   if (kat === 'dzialka') notes.push('Cena za m² gruntu. Przeznaczenie działki wg planu miejscowego (jeśli RCN je zna) ma wpływ na wagę porównania.');
