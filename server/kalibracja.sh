@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Kalibracja na ofertach z nocnych zebrań (Kraków i okolice): najem wszystkich rodzajów, cechy w cenach sprzedaży, oferty a akty notarialne.
-# Tylko czyta dane, niczego nie zmienia. Ok. 30–90 minut. Postęp: cat /root/kalibracja_postep.txt   Wynik: /root/kalibracja_wynik.txt (koniec: KONIEC)
+# Tylko czyta dane, niczego nie zmienia. Ok. 30–90 minut. Uruchomienie w tle (przeżyje zamknięcie Termiusa): systemd-run --unit=operat-kalibracja --collect /bin/bash /root/k.sh
+# Postęp: cat /root/kalibracja_postep.txt   Wynik: /root/kalibracja_wynik.txt (koniec: KONIEC)
 set -euo pipefail
-B="${OPERAT_BASE:-https://raw.githubusercontent.com/lewym90/operatszacunkowy/kalibracja-12}"; DB="${OPERAT_SYNC_DB:-/var/lib/operat-sync/sync.db}"; RCN="${OPERAT_RCN_OUT:-/var/www/operat-data}/krakow/rcn_lokale.json"
+B="${OPERAT_BASE:-https://raw.githubusercontent.com/lewym90/operatszacunkowy/main}"; DB="${OPERAT_SYNC_DB:-/var/lib/operat-sync/sync.db}"; RCN="${OPERAT_RCN_OUT:-/var/www/operat-data}/krakow/rcn_lokale.json"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/js" "$T/tools"; echo '{"type":"module"}' > "$T/package.json"
 for f in js/engine.js js/rcn.js tools/kalibracja.mjs; do curl -fsSL "$B/$f" -o "$T/$f"; done
 python3 - "$DB" "$T" <<'PY'

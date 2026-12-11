@@ -353,9 +353,55 @@ Poza OPERAT SZACUNKOWY właściciel prowadzi inne projekty (warsztat, auta/push,
 
 **Poprawki po sprawdzeniu na serwerze (2.12):** lokale inwestycji siedzą w `ad.paginatedUnits.items` (10 na stronę) z pustym `slug`/`title` — adres z pola `url`, cena/metraż/pokoje/piętro z `characteristics` (`price`, `m`, `rooms_num`, `floor_no`; `cecha_lokalu`). Sprawdzone na żywo: 10 lokali z każdej inwestycji (pierwsza strona). Kolejne strony lokali (3.12): adres `?page=N` NIE działa (portal oddaje 1. stronę); strona inwestycji sama pobiera je zapytaniem `PaginatedInvestmentUnits` po kliknięciu numeru strony — `inwestycja()` klika i czyta te odpowiedzi (w obsłudze zdarzenia tylko zapis, `r.json()` poza nią, czekanie `pg.wait_for_timeout`, bo `time.sleep` nie dostarcza zdarzeń w sync API). Każdy kłopot = zostaje 1. strona. Log: „dalsze strony lokali: …, dociągnięte lokale N” — 0 przy wielu inwestycjach = sprawdzić kształt odpowiedzi. Stan inwestycji `_wersja` 2 wymusił ponowne otwarcie wszystkich. Kody lokali użytkowych `services/office/retail/gastronomy/hotel`, w Extras `elevator`→winda, `parking`→garaz.
 
+---
 
+## 14. KALIBRACJA — jak sprawdzamy i poprawiamy trafność (stan 11.12.2026)
+
+**Od 11.12.2026 dalszą pracę nad Operatem (w tym kalibrację Krakowa) właściciel prowadzi z czatu „Moja Agencja”.** Kalibrujemy tutaj, w repo Operatu (nie w kopii `apps/operat/aplikacja/` Mojej Agencji, ta jest tylko aktualizowana poleceniem `aktualizuj_operat`).
+
+### 14.1 Zasady (wspólne dla wszystkich pomiarów)
+- Prawda: sprzedaż = cena z aktu notarialnego (RCN); najem = cena ofertowa (i osobno „wynajęte szybko”: oferty, które zniknęły w ≤ 14 dni). Wycena w teście tylko z danych **wcześniejszych** (sprzedaż) albo z innych ulic (najem: ulice chowane w całości, 5 części).
+- Miara: błąd = środek wyniku `srodek(r)` / cena − 1; podajemy medianę |błędu|, średni |błąd|, obciążenie (mediana błędu ze znakiem), pokrycie przedziału. **Nigdy nie liczyć środka jako (lo+hi)/2** — od 1.31.0 przedział jest niesymetryczny (ten błąd był w `sprzedaz_test.mjs` do 1.35.0 i pokazywał działki +81%, lokale +100%).
+- Zmiana wchodzi tylko, gdy porównanie parami (te same transakcje, bootstrap 2 000 losowań mediany różnic) daje **zysk ≥ 0,5 pkt i dolną granicę 90% > 0**, a potem potwierdza się na **próbie niezależnej** (inne transakcje albo inny okres) i na prawdziwym silniku (nie tylko na przeliczeniu porównań).
+- Wariantów nie dobierać i nie potwierdzać na tej samej próbie. Liczba sprawdzanych wariantów duża → potwierdzenie obowiązkowe.
+
+### 14.2 Sprzedaż (RCN) — da się w całości w sesji Claude w chmurze
+1. Dane: paczki RCN małopolskiego z `https://opendata.geoportal.gov.pl/InneDane/latest_exports/rcn_transakcje_ceny/PARQUET/12_transakcje_ceny_{lokale,budynki,dzialki}.parquet` i `https://opendata.geoportal.gov.pl/prg/adresy/12_Punkty_Adresowe.zip` (z kontenera Claude działają; dane.gov.pl i serwer właściciela — nie).
+2. `python3 tools/rcn_paczka.py --lokale 12_lokale.parquet --budynki 12_budynki.parquet --dzialki 12_dzialki.parquet --prg 12_PA.zip --out woj --uldk uldk.json --uldk-limit 0`, potem `python3 tools/obszar_plik.py --woj woj --obszar krakow --out krakow` (ok. 5 min, ~3 GB RAM).
+3. Szybki stan: `node --max-old-space-size=8000 tools/sprzedaz_test.mjs --lokale krakow/rcn_lokale.json --inne krakow/rcn_inne.json --n 500 --mies 6` (w katalogu repo musi być `package.json` z `{"type":"module"}`).
+4. Badanie wariantów: `node tools/sprzedaz_zrzut.mjs kat=mieszkanie|dom|dzialka|lokal|garaz n=… mies=… [min=…] [skip=…] dane=krakow out=X.jsonl` zapisuje dla każdej transakcji wynik i porównania (cena/m², waga, metraż, ten sam budynek, odległość, wiek, cena); `python3 tools/zrzut_analiza.py A.jsonl [B.jsonl]` — stan i porównanie parami dwóch zrzutów (np. przed/po zmianie silnika). Warianty wag/korekt można przeliczać na porównaniach bez ponownego uruchamiania silnika (funkcja `center` w `zrzut_analiza.py`), a zwycięzcę potwierdzić prawdziwym silnikiem na próbie z `skip=` (inne transakcje) albo `mies=30 min=12` (starszy okres).
+5. **Opóźnienie RCN:** akty wpisywane z opóźnieniem tygodni–miesięcy. Paczka z 10.12.2026: mieszkania i lokale woj. małopolskiego kwiecień–czerwiec ok. 2 000–2 400 aktów/mies., wrzesień 1 337, październik 843, listopad 135 (najnowszy 23.11). Ostatnie 2 miesiące są niepełne — to nie błąd zbierania.
+6. Dane Krakowa na serwerze (`woj_zbieraj.sh 12` + `obszar_zbuduj.sh krakow`) budowano ręcznie 25–26.11; **nie mają timera** (timer `operat-rcn` to Lublin). Do zrobienia: cotygodniowe odświeżanie.
+
+### 14.3 Najem i ogłoszenia — tylko na serwerze (dane w bazie synchronizacji)
+- Polecenie (działa w tle, przeżyje zamknięcie Termiusa):
+  `curl -fsSL https://raw.githubusercontent.com/lewym90/operatszacunkowy/main/server/kalibracja.sh -o /root/k.sh && systemd-run --unit=operat-kalibracja --collect /bin/bash /root/k.sh`
+  wynik: `cat /root/kalibracja_wynik.txt` (koniec: KONIEC), postęp: `cat /root/kalibracja_postep.txt`. 30–90 min, tylko czyta. Uruchomienie przez `nohup … &` padło 11.12 („Hangup” w części E).
+- Mierzy: A dane i obniżki; B najem mieszkań (waga modelu całej bazy, które oferty uczą, przedziały); C najem lokali, hal, domów (liczba porównań, wagi zniknięte/wiszące, przedziały); D cechy w cenach ofert sprzedaży (stan mieszkania, stan domu, media/dojazd/rodzaj działki, witryna lokalu); E ogłoszenia sprzedaży względem wyniku z aktów (luz negocjacyjny, rynek pierwotny).
+- Pełny test najmu mieszkań: `najem_test.sh krakow` (próba 1 300 ofert całymi ulicami; `PROBA=0` = wszystkie, wiele godzin).
+
+### 14.4 Stan trafności (11.12.2026)
+| rodzaj | mediana błędu | uwagi |
+|---|---|---|
+| sprzedaż mieszkań | 8,2% → **7,0%** z 1.35.0 | pierwotny 5,3%, wtórny 9,1%; pokrycie przedziału 81% |
+| sprzedaż domów | 21–22% → ok. 19–20% | |
+| sprzedaż działek | 45–48% | granica danych RCN |
+| sprzedaż lokali | 27–33% → 25–29% | skrajne rekordy w aktach |
+| sprzedaż garaży | 23–28% → 21–25% | korekta czasu |
+| najem mieszkań | 9,6% (Kraków 9,6, miejscowości 8,7) | obecne ustawienia najlepsze |
+| najem lokali / hal / domów | 30,1% / 15,8% / 20,1% | żadna zmiana bez pewnego zysku |
+
+### 14.5 Wyniki 11.12.2026
 **Trafność sprzedaży — wszystkie rodzaje (1.35.0, 11.12.2026, RCN małopolskie „latest” do 19.11.2026, pobrane w sesji Claude):** każda transakcja wyceniona tylko z wcześniejszych, środek wyniku `srodek(r)`. **Błąd w narzędziu:** `tools/sprzedaz_test.mjs` liczył środek jako średnią końców przedziału, a od 1.31.0 przedział jest niesymetryczny — działki wychodziły „+81%”, lokale „+100%”; poprawione (`srodek`). Prawdziwy stan przed zmianą: mieszkania mediana 8,2%, domy 21–22%, działki 45–48%, lokale 27–33%, garaże 24–28% (garaże zaniżone o 10–13%).
-- **Wdrożone (1) najbliższe sąsiedztwo** (`blisko`: <50 m ×10, <150 m ×5, <300 m ×2, mieszkania i pozostałe rodzaje). Wagi dobrane na 1 595 aktach mieszkań, sprawdzone na niezależnych 1 196 (prawdziwy silnik): 8,21% → 7,04%, zysk +1,17 pkt [90%: +0,81…+1,50]; pierwotny 6,4 → 5,3, wtórny 9,7 → 9,1 (bez pewności), Kraków +1,2, okolice bez różnicy (101). Pokrycie przedziału 80 → 81%. Domy +2,7 / +1,5 pkt, lokale +1,6 / +3,9, działki +0,2 (bez pewności) / +2,2 (ost. 12 mies. / 12–30 mies. wstecz), pokrycie bez zmian.
-- **Wdrożone (2) korekta czasu dla garaży** (`yoyOf` jak w mieszkaniach): ceny garaży 2023 70 tys. → 2026 100 tys. zł; mediana 23,5 → 21,5% i 28,3 → 24,9%, zaniżenie −10 / −13% → −4 / −1%; średni błąd na starszym okresie gorszy o 4 pkt (pojedyncze przestrzelenia). Domy, działki, lokale: korekta czasu bez pewnej różnicy → bez niej.
+- **Zmiana (1) najbliższe sąsiedztwo** (`blisko`: <50 m ×10, <150 m ×5, <300 m ×2, mieszkania i pozostałe rodzaje). Wagi dobrane na 1 595 aktach mieszkań, sprawdzone na niezależnych 1 196 (prawdziwy silnik): 8,21% → 7,04%, zysk +1,17 pkt [90%: +0,81…+1,50]; pierwotny 6,4 → 5,3, wtórny 9,7 → 9,1 (bez pewności), Kraków +1,2, okolice bez różnicy (101). Pokrycie przedziału 80 → 81%. Domy +2,7 / +1,5 pkt, lokale +1,6 / +3,9, działki +0,2 (bez pewności) / +2,2 (ost. 12 mies. / 12–30 mies. wstecz), pokrycie bez zmian.
+- **Zmiana (2) korekta czasu dla garaży** (`yoyOf` jak w mieszkaniach): ceny garaży 2023 70 tys. → 2026 100 tys. zł; mediana 23,5 → 21,5% i 28,3 → 24,9%, zaniżenie −10 / −13% → −4 / −1%; średni błąd na starszym okresie gorszy o 4 pkt (pojedyncze przestrzelenia). Domy, działki, lokale: korekta czasu bez pewnej różnicy → bez niej.
 - Bez zmian (sprawdzone): mediana ważona zamiast środka przedziału (+0,1, bez pewności), ostrzejsza świeżość, korekta metrażu w porównaniach (mieszkania 0, domy +1,2…1,8 bez pewności, działki szkodzi), cena za sztukę dla domów/garaży, mocniejsza waga podtypu (działki szkodzi −3 pkt).
 - Granice danych: działki (przeznaczenie, media, kształt — w RCN brak), lokale (średni błąd 150–380% = skrajne rekordy w samych aktach), najem (oferty tylko na serwerze — nietestowane w tej sesji).
+- **Kalibracja na serwerze 11.12 (`kalibracja.sh`)**: wynik identyczny jak 5.12 (te same 8 zebrań 26.11–4.12, te same liczby ofert, 22 „wynajęte szybko”), bo **od 4.12 do bazy nie weszło żadne zebranie** (niżej). Nic nowego do zmiany; część E nie skończona (Hangup).
+- Status: zmiany 1.35.0 są w gałęzi `kalibracja-1.35` (PR) — **wejdą do aplikacji po scaleniu do `main`** (Pages 1–3 min, potem `aktualizuj_operat` w Mojej Agencji). Wszystkie testy (`test/all.sh`) przechodzą.
+
+### 14.6 Otwarte (kolejność)
+1. **Nocne zbieranie Krakowa nie zapisuje od 4.12.2026.** Log z nocy 11.12: lista OK (najem mieszkań 3 382, sprzedaż mieszkań 10 502 z 16 766 wg portalu, reszta zgodna), 557 nowych ogłoszeń najmu do otwarcia; przy 440/557 dwa `Page.goto: Timeout 60000ms`, ostrzeżenie node `TimeoutNegativeWarning`, i log się urywa — **brak linii „WYNIK”**, więc proces został zabity z zewnątrz (podejrzenie: brak pamięci — serwer 4 GB, Chromium + strona aplikacji z ~30 tys. ofert; albo limit/zatrzymanie jednostki). Skutek błędnego koła: nic nie zapisane → następnej nocy te same ogłoszenia znów „nowe”, rośnie ich liczba. Diagnoza: `journalctl -u operat-otodom --since "2026-12-11 01:30" --no-pager | tail -40; dmesg -T | grep -i -E 'killed process|out of memory' | tail -5; free -m`. Możliwe naprawy: mniejsze `--max-otwarc` (np. 200) i `--max-sprzedaz`/`--max-inne` na noc, restart przeglądarki co N stron, zapis zebrania przed otwieraniem szczegółów (szczegóły dopisywane osobnym importem).
+2. Po naprawie zbierania i ≥ 3–4 tygodniach nocy: powtórzyć `kalibracja.sh` — „wynajęte szybko” (korekta oferta → czynsz), wagi zniknięte/wiszące, dopłaty za stan domu, media/dojazd działek, witrynę lokalu; dokończyć część E.
+3. Cotygodniowe odświeżanie RCN Krakowa na serwerze (14.2 p. 6).
+4. Przedziały najmu przeliczone przy 40 porównaniach — hale mają 25, przeliczyć przy następnej kalibracji.

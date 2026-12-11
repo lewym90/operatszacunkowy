@@ -1,5 +1,6 @@
 // Zrzut porównań silnika sprzedaży dla próby transakcji RCN (każda wyceniana tylko z wcześniejszych) — do testów wag i korekt bez ponownego liczenia.
-// node tools/sprzedaz_zrzut.mjs kat=mieszkanie|dom|dzialka|lokal|garaz n=700 mies=12 [min=0] [skip=0] [loc=blisko] dane=KATALOG out=plik.jsonl
+// node tools/sprzedaz_zrzut.mjs kat=mieszkanie|dom|dzialka|lokal|garaz n=700 mies=12 [min=0] [skip=0] [loc=stare] dane=KATALOG out=plik.jsonl
+import fs from 'fs';
 const R = new URL('../js/', import.meta.url).href;
 const { estimateSale, estimateSaleKat, haversine } = await import(R + 'engine.js');
 const { rcnToObjects, inneToObjects } = await import(R + 'rcn.js');
@@ -20,8 +21,7 @@ let cand = KAT === 'mieszkanie'
 for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
 cand = cand.slice(+(A.skip||0), +(A.skip||0) + N).filter((_, i) => i % PARTS === PART);
 const base = d => d < 0.3 ? 1 : d < 0.8 ? 0.85 : d < 1.5 ? 0.65 : d < 3 ? 0.4 : d < 6 ? 0.15 : 0.04;
-const LOCW = A.loc === 'blisko' ? (d => (d < 0.05 ? 10 : d < 0.15 ? 5 : d < 0.3 ? 2 : 1) * base(d)) : null;
-const SKIP = +(A.skip || 0); cand = cand;
+const LOCW = A.loc === 'stare' ? base : null;   // loc=stare: waga położenia mieszkań sprzed 1.35.0 (bez „blisko”), do porównań
 const lowerTs = ts => { let lo = 0, hi = pool.length; while (lo < hi) { const m = (lo + hi) >> 1; if (pool[m].ts < ts) lo = m + 1; else hi = m; } return lo; };
 const out = fs.createWriteStream(A.out);
 for (const x of cand) {
